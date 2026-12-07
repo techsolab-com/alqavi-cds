@@ -1,4 +1,4 @@
-"""Deploy the alqavi_old branch to the isolated "old" stack (old.alqavitraders.com).
+"""Deploy the alqavi_old branch to the isolated "old" stack (alqavitraders.com).
 
 Flow:
   1. Local safety checks: on branch alqavi_old, no uncommitted changes, pushed to GitHub.
@@ -6,7 +6,7 @@ Flow:
        cd /opt/alqavi-old && git fetch && git reset --hard origin/alqavi_old
        nohup bash deploy-old.sh <mode>   (log: /opt/alqavi-old/deploy-old.log)
      then polls that log on the same connection until DEPLOY_OLD_OK / failure.
-  3. Checks https://old.alqavitraders.com responds.
+  3. Checks https://alqavitraders.com responds.
 
 Only /opt/alqavi-old is touched - never the live stack in /opt/alqavi-cds.
 
@@ -37,7 +37,7 @@ BRANCH = 'alqavi_old'
 REMOTE = '/opt/alqavi-old'
 LOG = REMOTE + '/deploy-old.log'
 COMPOSE = 'docker compose -f docker-compose.old.yml --env-file .env.old'
-SITE = 'https://old.alqavitraders.com'
+SITE = 'https://alqavitraders.com'
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -170,7 +170,7 @@ def health():
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Deploy alqavi_old to old.alqavitraders.com')
+    ap = argparse.ArgumentParser(description='Deploy alqavi_old to alqavitraders.com')
     g = ap.add_mutually_exclusive_group()
     g.add_argument('--backend', action='store_true', help='backend only (+ migrations)')
     g.add_argument('--frontend', action='store_true', help='frontend bundle only')
