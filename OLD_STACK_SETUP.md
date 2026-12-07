@@ -1,3 +1,7 @@
+> **Historical (2026-12-07):** old.alqavitraders.com has been retired. This stack now IS the live site at
+> **https://alqavitraders.com** (edge nginx proxies it to `oldnginx`; `.env.old` uses `https://alqavitraders.com/api`).
+> Deploy with `python deploy_old.py`. The steps below describe the original subdomain setup.
+
 # "old" stack setup — old.alqavitraders.com
 
 Runs the **alqavi_old** branch on the server **next to** the live site, fully isolated

@@ -160,9 +160,10 @@ function MenuBar({ counts }: { counts?: { expiry: number; low: number } }) {
     const [cardDue, setCardDue] = useState<number | null>(null);
     const [shopNew, setShopNew] = useState<number | null>(null);   // shop orders waiting in Online Orders
     const [booked, setBooked] = useState<number | null>(null);     // bookers' orders waiting to be finalized
+    const [recov, setRecov] = useState(0);                         // bookers' recoveries waiting to be confirmed
     useEffect(() => {
         const load = () => {
-            api.get('v1/sales/trade-booked-orders/').then(({ data }) => setBooked(num0(data.waiting))).catch(() => setBooked(null));
+            api.get('v1/sales/trade-booked-orders/').then(({ data }) => { setBooked(num0(data.waiting)); setRecov(num0(data.recoveries)); }).catch(() => setBooked(null));
             api.get('v1/sales/trade-cards/dues/').then(({ data }) => setCardDue(num0(data.alert))).catch(() => setCardDue(null));
             api.get('v1/sales/trade-online-orders/', { params: { show: 'new' } }).then(({ data }) => setShopNew(num0(data.waiting))).catch(() => setShopNew(null));
         };
@@ -258,10 +259,12 @@ function MenuBar({ counts }: { counts?: { expiry: number; low: number } }) {
                 )}
                 {/* Orders the bookers booked at the shops, waiting to be finalized into sale invoices. */}
                 {booked !== null && (
-                    <button type="button" onClick={() => openPopup('/admin/trade/bookers')} title="Orders booked by the order bookers — finalize them into sale invoices"
-                        className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[14px] font-semibold text-white ${booked ? 'animate-pulse border-sky-300 bg-sky-600 hover:bg-sky-500' : 'border-white/30 bg-white/10 hover:bg-white/20'}`}>
+                    <button type="button" onClick={() => openPopup(!booked && recov ? '/admin/trade/bookers?tab=recoveries' : '/admin/trade/bookers')}
+                        title="Orders booked by the order bookers (finalize them into sale invoices) and the money they collected (confirm it into receipt vouchers)"
+                        className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[14px] font-semibold text-white ${booked || recov ? 'animate-pulse border-sky-300 bg-sky-600 hover:bg-sky-500' : 'border-white/30 bg-white/10 hover:bg-white/20'}`}>
                         <ClipboardList size={15} /> Booked Orders
                         <span className={`min-w-[26px] rounded-full px-1.5 text-center text-[12px] font-bold ${booked ? 'bg-white text-sky-700' : 'bg-white/25'}`}>{booked}</span>
+                        {recov > 0 && <span className="rounded-full bg-violet-200 px-1.5 text-center text-[12px] font-bold text-violet-800" title="Recoveries waiting">Recovery {recov}</span>}
                     </button>
                 )}
                 {/* Credit card due dates: red from 4 days before (as the Expiry List). */}
@@ -307,7 +310,7 @@ function AboutBox({ onClose }: { onClose: () => void }) {
                     <div className="text-[18px] font-bold text-[#1F2370]">AL-QAVI TRADERS</div>
                     <div className="text-[13px] text-slate-600">Trade 1.0 — Distribution Management</div>
                     <div className="text-[13px] text-slate-600">Gilgit-Baltistan · Contact 03138692190</div>
-                    <div className="text-[12px] text-slate-400">old.alqavitraders.com</div>
+                    <div className="text-[12px] text-slate-400">alqavitraders.com</div>
                 </div>
                 <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-4 py-2.5">
                     <button type="button" autoFocus onClick={onClose} className="h-8 min-w-[88px] rounded-md border border-[#2B2F8F] bg-[#2B2F8F] px-4 text-[13px] font-semibold text-white hover:bg-[#1F2370]">OK</button>

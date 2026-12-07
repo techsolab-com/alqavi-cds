@@ -1174,7 +1174,7 @@ class BookedOrderItem(models.Model):
 
 
 class BookerVisit(models.Model):
-    KINDS = [('order', 'Order booked'), ('no_order', 'No order'), ('closed', 'Shop closed'), ('visit', 'Visited')]
+    KINDS = [('order', 'Order booked'), ('no_order', 'No order'), ('closed', 'Shop closed'), ('visit', 'Visited'), ('recovery', 'Recovery')]
     staff = models.ForeignKey(SalesStaff, on_delete=models.CASCADE, related_name='visits')
     account = models.ForeignKey('company.LedgerAccount', on_delete=models.CASCADE, related_name='booker_visits')
     kind = models.CharField(max_length=10, choices=KINDS, default='visit')
@@ -1189,6 +1189,38 @@ class BookerVisit(models.Model):
 
     class Meta:
         db_table = 'trade_booker_visits'
+        ordering = ['at']
+
+
+class BookerRecovery(models.Model):
+    """Money the booker collected at a shop (cash or a cheque). It waits for the office:
+    confirmed, it becomes a Receipt Voucher on the shop's account (the booker as saleman)."""
+    STATUS = [('pending', 'Waiting'), ('confirmed', 'Confirmed'), ('rejected', 'Rejected')]
+    METHODS = [('cash', 'Cash'), ('cheque', 'Cheque')]
+    staff = models.ForeignKey(SalesStaff, on_delete=models.CASCADE, related_name='recoveries')
+    account = models.ForeignKey('company.LedgerAccount', on_delete=models.CASCADE, related_name='booker_recoveries')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=10, choices=METHODS, default='cash')
+    chq_no = models.CharField(max_length=40, blank=True, default='')
+    chq_date = models.DateField(null=True, blank=True)
+    bank = models.CharField(max_length=80, blank=True, default='')
+    note = models.CharField(max_length=255, blank=True, default='')
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    accuracy = models.PositiveIntegerField(null=True, blank=True)
+    balance_before = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default='pending', db_index=True)
+    voucher = models.ForeignKey(Voucher, on_delete=models.SET_NULL, null=True, blank=True, related_name='booker_recoveries')
+    received = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)   # what the office got from him
+    reason = models.CharField(max_length=255, blank=True, default='')
+    done_at = models.DateTimeField(null=True, blank=True)
+    done_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    client_ref = models.CharField(max_length=40, unique=True, null=True, blank=True)
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'trade_booker_recoveries'
         ordering = ['at']
 
 

@@ -1,4 +1,4 @@
-# deploy-old.ps1 - Deploy the alqavi_old branch to old.alqavitraders.com
+# deploy-old.ps1 - Deploy the alqavi_old branch to alqavitraders.com
 # Usage: .\deploy-old.ps1 [-Backend] [-Frontend] [-Push] [-Status] [-Watch] [-AllowDirty]
 # Thin wrapper around deploy_old.py (see that file for details).
 

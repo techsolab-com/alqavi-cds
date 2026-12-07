@@ -8,6 +8,8 @@ Booker app (the booker's own login; IsBooker):
   POST trade-booker/visit/                    no order / shop closed at a shop
   POST trade-booker/ping/                     his location (every couple of minutes while the app is open)
   GET  trade-booker/orders/?date=             his orders of the day
+  POST trade-booker/recovery/                 money collected at a shop (cash / cheque) — waits for the office
+  GET  trade-booker/recoveries/?date=         his recoveries of the day, and the cash he still holds
 
 Office (Trade › Bookers / Booked Orders; admin logins):
   GET  trade-bookers/                         every booker: login, companies, route, today's work, last location
@@ -18,6 +20,9 @@ Office (Trade › Bookers / Booked Orders; admin logins):
   POST trade-booked-orders/<id>/cancel/
   POST trade-booked-orders/<id>/finalize/     make it Trade sale invoice(s) (one per company), as the Sale Invoice does
        {allow_below_cost?, allow_over_limit?, sale_date?}; 409 {confirm} = ask the user, send again with the OK
+  GET  trade-recoveries/?status=&staff=&date_from=&date_to=   the bookers' recoveries
+  POST trade-recoveries/<id>/confirm/         {receipt_as?, amount?, date?} → a Receipt Voucher on the shop's account
+  POST trade-recoveries/<id>/reject/          {reason}
 """
 import datetime
 from decimal import Decimal
@@ -30,7 +35,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from core.scoping import scope_to_tenant, tenant_id_for
-from .models import BookedOrder, BookedOrderItem, BookerPing, BookerVisit, SalesStaff
+from .models import BookedOrder, BookedOrderItem, BookerPing, BookerRecovery, BookerVisit, SalesStaff
 
 Z = Decimal('0')
 PING_EVERY = 60   # seconds: pings closer together than this are not stored
@@ -114,9 +119,11 @@ def _today_stats(st, day=None):
     a, b = _day_range(day or timezone.localdate())
     visits = BookerVisit.objects.filter(staff=st, at__gte=a, at__lt=b)
     orders = BookedOrder.objects.filter(staff=st, booked_at__gte=a, booked_at__lt=b).exclude(status='cancelled')
+    recs = BookerRecovery.objects.filter(staff=st, at__gte=a, at__lt=b).exclude(status='rejected')
     return {'visits': visits.count(), 'shops': visits.values('account_id').distinct().count(),
             'orders': orders.count(), 'booked': _f(sum((o.total for o in orders), Z)),
-            'no_order': visits.filter(kind__in=['no_order', 'closed']).count()}
+            'no_order': visits.filter(kind__in=['no_order', 'closed']).count(),
+            'recoveries': recs.count(), 'recovered': _f(sum((r.amount for r in recs), Z))}
 
 
 # ───────────────────────── booker app ─────────────────────────
@@ -141,9 +148,13 @@ def booker_shops(request):
     seen = {}
     for acc_id, kind in BookerVisit.objects.filter(staff=st, at__gte=a, at__lt=b).values_list('account_id', 'kind'):
         seen[acc_id] = 'order' if kind == 'order' or seen.get(acc_id) == 'order' else kind
+    waiting = {}
+    for acc_id, amt in BookerRecovery.objects.filter(staff=st, status='pending').values_list('account_id', 'amount'):
+        waiting[acc_id] = waiting.get(acc_id, Z) + amt
     return Response([{'id': s.id, 'acc_id': s.acc_id, 'name': s.name, 'area': s.area.name if s.area_id else '', 'cell': s.cell_no,
                       'address': s.address, 'balance': _f((dues.get(s.customer_id) or {}).get('balance', 0)),
-                      'limit': _f(s.credit_limit) if s.credit_limit else None, 'today': seen.get(s.id, '')}
+                      'limit': _f(s.credit_limit) if s.credit_limit else None, 'today': seen.get(s.id, ''),
+                      'recovery_waiting': _f(waiting.get(s.id, 0))}
                      for s in sorted(shops, key=lambda s: ((s.area.name if s.area_id else '~').lower(), s.name.lower()))])
 
 
@@ -285,8 +296,10 @@ def bookers_list(request):
                     'login': st.user.username if st.user_id else '', 'companies': [{'id': c.id, 'name': c.name} for c in st.companies.all()],
                     'areas': [{'id': a.id, 'name': a.name} for a in st.areas.all()], 'today': _today_stats(st),
                     'last_seen': where.at if where else None, 'last_lat': _f(where.lat) if where else None, 'last_lng': _f(where.lng) if where else None,
-                    'waiting': BookedOrder.objects.filter(staff=st, status='booked').count()})
-    return Response({'bookers': out, 'waiting': BookedOrder.objects.filter(staff__in=_staff_qs(request), status='booked').count()})
+                    'waiting': BookedOrder.objects.filter(staff=st, status='booked').count(),
+                    'recovery_waiting': BookerRecovery.objects.filter(staff=st, status='pending').count()})
+    return Response({'bookers': out, 'waiting': BookedOrder.objects.filter(staff__in=_staff_qs(request), status='booked').count(),
+                     'recoveries': BookerRecovery.objects.filter(staff__in=_staff_qs(request), status='pending').count()})
 
 
 @api_view(['POST'])
@@ -396,7 +409,8 @@ def booked_orders(request, pk=None):
         except ValueError:
             pass
     rows = [_order_out(o) for o in qs.order_by('staff__name', 'booked_at')[:500]]
-    return Response({'rows': rows, 'waiting': _booked_qs(request).filter(status='booked').count()})
+    return Response({'rows': rows, 'waiting': _booked_qs(request).filter(status='booked').count(),
+                     'recoveries': BookerRecovery.objects.filter(staff__in=_staff_qs(request), status='pending').count()})
 
 
 @api_view(['POST'])
@@ -459,3 +473,160 @@ def booked_finalize(request, pk):
     except ValueError as e:
         return Response({'detail': str(e)}, status=400)
     return Response({'id': o.id, 'invoices': out['invoices']}, status=201)
+
+
+# ───────────────────────── recovery (money collected at the shops) ─────────────────────────
+
+def _rec_out(r):
+    return {'id': r.id, 'status': r.status, 'at': r.at, 'amount': _f(r.amount), 'method': r.method, 'chq_no': r.chq_no,
+            'chq_date': r.chq_date, 'bank': r.bank, 'note': r.note, 'staff': r.staff.name, 'staff_id': r.staff_id,
+            'shop': {'id': r.account_id, 'acc_id': r.account.acc_id, 'name': r.account.name,
+                     'area': r.account.area.name if r.account.area_id else '', 'cell': r.account.cell_no},
+            'balance_before': _f(r.balance_before) if r.balance_before is not None else None,
+            'lat': _f(r.lat) if r.lat is not None else None, 'lng': _f(r.lng) if r.lng is not None else None,
+            'voucher': r.voucher.voucher_no if r.voucher_id else '', 'received': _f(r.received) if r.received is not None else None,
+            'reason': r.reason, 'done_at': r.done_at}
+
+
+@api_view(['POST'])
+@permission_classes([IsBooker])
+def booker_recovery(request):
+    """{account, amount, method: cash|cheque, chq_no?, chq_date?, bank?, note, lat, lng, accuracy, client_ref, at}"""
+    from .trade_dues import customer_dues
+    st, d = request.booker, request.data
+    ref = str(d.get('client_ref') or '')[:40] or None
+    if ref and BookerRecovery.objects.filter(client_ref=ref).exists():
+        return Response({'again': True})
+    shop = _shops(st).filter(pk=d.get('account')).first()
+    if not shop:
+        return Response({'detail': 'That shop is not on your route.'}, status=400)
+    amt = _d(d.get('amount')).quantize(Decimal('0.01'))
+    if amt <= 0:
+        return Response({'detail': 'Enter the amount received.'}, status=400)
+    method = 'cheque' if d.get('method') == 'cheque' else 'cash'
+    chq_no = str(d.get('chq_no') or '').strip()[:40]
+    if method == 'cheque' and not chq_no:
+        return Response({'detail': 'Enter the cheque number.'}, status=400)
+    try:
+        chq_date = datetime.date.fromisoformat(str(d.get('chq_date'))[:10]) if (method == 'cheque' and d.get('chq_date')) else None
+    except ValueError:
+        chq_date = None
+    due = customer_dues(st.tenant or request.user, customer_ids=[shop.customer_id]).get(shop.customer_id)
+    at, lat, lng = _when(d.get('at')), _coord(d.get('lat')), _coord(d.get('lng'))
+    with transaction.atomic():
+        r = BookerRecovery.objects.create(
+            staff=st, account=shop, amount=amt, method=method, chq_no=chq_no if method == 'cheque' else '', chq_date=chq_date,
+            bank=str(d.get('bank') or '').strip()[:80] if method == 'cheque' else '', note=str(d.get('note') or '')[:255],
+            at=at, lat=lat, lng=lng, accuracy=_int(d.get('accuracy')), balance_before=due['balance'] if due else Z,
+            client_ref=ref, tenant_id=st.tenant_id)
+        BookerVisit.objects.create(staff=st, account=shop, kind='recovery', at=at, lat=lat, lng=lng, accuracy=_int(d.get('accuracy')),
+                                   note=f'Rs {amt:,.0f} {"cheque " + chq_no if method == "cheque" else "cash"}', tenant_id=st.tenant_id,
+                                   client_ref=f'{ref}-v' if ref else None)
+    return Response({'id': r.id, 'amount': _f(amt)}, status=201)
+
+
+@api_view(['GET'])
+@permission_classes([IsBooker])
+def booker_recoveries(request):
+    st = request.booker
+    try:
+        day = datetime.date.fromisoformat(request.query_params.get('date') or '')
+    except ValueError:
+        day = timezone.localdate()
+    a, b = _day_range(day)
+    qs = BookerRecovery.objects.filter(staff=st, at__gte=a, at__lt=b).select_related('staff', 'account__area', 'voucher').order_by('-at')
+    held = BookerRecovery.objects.filter(staff=st, status='pending')
+    return Response({'rows': [_rec_out(r) for r in qs],
+                     'cash_held': _f(sum((r.amount for r in held if r.method == 'cash'), Z)),
+                     'cheques_held': held.filter(method='cheque').count()})
+
+
+def _rec_qs(request):
+    return BookerRecovery.objects.filter(staff__in=_staff_qs(request)).select_related('staff', 'account__area', 'voucher')
+
+
+def _receipt_accounts(request):
+    from modules.company.models import LedgerAccount
+    from .trade_reports import CASH_ACC
+    accs = scope_to_tenant(request.user, LedgerAccount.objects.filter(group__code=1204, status='active'), 'tenant').order_by('acc_id')
+    rows = [{'id': a.id, 'acc_id': a.acc_id, 'name': a.name} for a in accs]
+    cash = next((r['id'] for r in rows if r['acc_id'] == CASH_ACC), rows[0]['id'] if rows else None)
+    chq = next((r['id'] for r in rows if r['acc_id'] == '12040002'), cash)
+    return rows, cash, chq
+
+
+@api_view(['GET'])
+@permission_classes([permissions.IsAdminUser])
+def recoveries(request):
+    q = request.query_params
+    qs = _rec_qs(request)
+    show = q.get('status') or 'pending'
+    if show != 'all':
+        qs = qs.filter(status=show)
+    if q.get('staff'):
+        qs = qs.filter(staff_id=q['staff'])
+    for k, op in (('date_from', 'gte'), ('date_to', 'lte')):
+        try:
+            if q.get(k):
+                qs = qs.filter(**{f'at__date__{op}': datetime.date.fromisoformat(q[k])})
+        except ValueError:
+            pass
+    accs, cash, chq = _receipt_accounts(request)
+    return Response({'rows': [_rec_out(r) for r in qs.order_by('staff__name', 'at')[:1000]],
+                     'waiting': _rec_qs(request).filter(status='pending').count(),
+                     'accounts': accs, 'cash_account': cash, 'cheque_account': chq})
+
+
+class _Req:
+    """What the Receipt Voucher code reads from a request."""
+    def __init__(self, user, data):
+        self.user, self.data = user, data
+
+
+@api_view(['POST'])
+@permission_classes([permissions.IsAdminUser])
+def recovery_confirm(request, pk):
+    """Make the recovery a Receipt Voucher exactly as the Receipt Voucher window saves it: credit the shop
+    (its oldest bills are settled), debit the cash / bank account; a cheque waits as a pending cheque."""
+    from .vouchers import VoucherViewSet
+    d = request.data
+    accs, cash, chq = _receipt_accounts(request)
+    with transaction.atomic():
+        r = _rec_qs(request).select_for_update(of=('self',)).filter(pk=pk).first()
+        if not r:
+            return Response({'detail': 'Recovery not found.'}, status=404)
+        if r.status != 'pending':
+            return Response({'detail': f'This recovery is already {r.get_status_display().lower()}.'}, status=400)
+        amt = _d(d.get('amount')).quantize(Decimal('0.01')) if d.get('amount') not in (None, '') else r.amount
+        if amt <= 0:
+            return Response({'detail': 'Enter the amount received from the booker.'}, status=400)
+        receipt_as = d.get('receipt_as') or (chq if r.method == 'cheque' else cash)
+        try:
+            vdate = datetime.date.fromisoformat(str(d.get('date'))[:10]) if d.get('date') else timezone.localtime(r.at).date()
+        except ValueError:
+            return Response({'detail': 'Invalid date.'}, status=400)
+        note = f'Recovery by {r.staff.name} (booker app)' + (f' - {r.note}' if r.note else '')
+        if amt != r.amount:
+            note += f' - booker entered {r.amount:,.2f}'
+        body = {'date': vdate.isoformat(), 'receipt_as': receipt_as, 'staff': r.staff_id, 'detail': note[:255],
+                'lines': [{'account': r.account_id, 'amount': str(amt)}]}
+        if r.method == 'cheque':
+            body.update({'chq_no': r.chq_no, 'chq_date': r.chq_date.isoformat() if r.chq_date else None, 'bank': r.bank,
+                         'chq_status': 'pending', 'chq_received': vdate.isoformat()})
+        res = VoucherViewSet()._create_receipt(_Req(request.user, body))
+        if res.status_code != 201:
+            transaction.set_rollback(True)
+            return res
+        from .models import Voucher
+        r.voucher = Voucher.objects.get(pk=res.data['id'])
+        r.status, r.received, r.done_at, r.done_by = 'confirmed', amt, timezone.now(), request.user
+        r.save(update_fields=['voucher', 'status', 'received', 'done_at', 'done_by'])
+    return Response({'ok': True, 'voucher_no': res.data['voucher_no'], 'recovery': _rec_out(r)})
+
+
+@api_view(['POST'])
+@permission_classes([permissions.IsAdminUser])
+def recovery_reject(request, pk):
+    reason = str(request.data.get('reason') or '').strip()[:255]
+    n = _rec_qs(request).filter(pk=pk, status='pending').update(status='rejected', reason=reason, done_at=timezone.now(), done_by=request.user)
+    return Response({'ok': True}) if n else Response({'detail': 'Only a waiting recovery can be rejected.'}, status=400)

@@ -181,6 +181,9 @@ RULES += [('GET', r'^sales/trade-online-orders/', None, 'online_orders', V),
           ('POST', r'^sales/trade-online-orders/', None, 'online_orders', S)]
 # Bookers: seeing them / their orders, and changing / cancelling / finalizing (which saves sale invoices).
 RULES += [('GET', r'^sales/trade-business/', None, 'business', V)]
+RULES += [('POST', r'^sales/trade-recoveries/[0-9]+/confirm/$', None, 'receipt_voucher', S),   # confirming saves a receipt voucher
+          ('GET', r'^sales/trade-recoveries/', None, 'bookers', V),
+          ('POST', r'^sales/trade-recoveries/', None, 'bookers', S)]
 RULES += [('POST', r'^sales/trade-booked-orders/\d+/finalize/$', None, 'sale', S),   # first: finalizing saves sale invoices
           ('GET', r'^sales/trade-booke(rs|d-orders)/', None, 'bookers', V),
           ('POST', r'^sales/trade-booke(rs|d-orders)/', None, 'bookers', S),

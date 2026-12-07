@@ -319,6 +319,11 @@ def _credit_data(ctx):
         if on <= upto and (aid not in last or on >= last[aid][0]):
             last[aid] = (on, _d(paid))
 
+    # Money the bookers collected that the office has not confirmed yet (not in the books).
+    from .models import BookerRecovery
+    rec_staff, rec_shop = defaultdict(lambda: Z), defaultdict(lambda: Z)
+    for sid, aid, amt in ctx.scope(BookerRecovery.objects.filter(status='pending')).values_list('staff_id', 'account_id', 'amount'):
+        rec_staff[sid] += amt; rec_shop[(sid, aid)] += amt
     out = []
     for sid in list(staff):   # every booker, also those with nothing owed
         if staff[sid].status == 'active':
@@ -330,9 +335,11 @@ def _credit_data(ctx):
             lp = last.get(s['id'])
             s['last_paid'] = lp[0].isoformat() if lp else None
             s['last_paid_amt'] = _f(lp[1]) if lp else 0
+            s['recovery_waiting'] = _f(rec_shop.get((x['id'], s['id']), 0))
             s['bills'].sort(key=lambda b: b['date'])
         out.append({'id': x['id'], 'name': x['name'], 'cell': x['cell'], 'active': x['active'],
                     'credit': _f(x['credit']), 'late': _f(x['late']), 'bills': x['bills'], 'shop_count': len(shops),
+                    'recovery_waiting': _f(rec_staff.get(x['id'], 0)),
                     'buckets': [_f(v) for v in x['buckets']],
                     'companies': [{'name': c, 'amount': _f(v)} for c, v in sorted(x['companies'].items(), key=lambda i: -i[1])],
                     'shops': shops})

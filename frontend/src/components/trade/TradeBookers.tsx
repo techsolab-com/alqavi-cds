@@ -24,11 +24,14 @@ import { ConfirmBox, LABEL, EDIT, ACTION_BTN, COA_SELECT, guardWindowClose, clos
 type Item = { id: string; pid: string; name: string; qty: number; bonus: number; price: number; discount: number; net: number; cost: number; stock: number };
 type Booked = { id: number; status: string; booked_at: string; total: number; note: string; invoices: string; staff: string; staff_id: number;
     shop: { id: number; acc_id: string; name: string; area: string }; lat: number | null; lng: number | null; items: Item[] };
-type Today = { visits: number; shops: number; orders: number; booked: number; no_order: number };
+type Today = { visits: number; shops: number; orders: number; booked: number; no_order: number; recoveries?: number; recovered?: number };
 type BookerRow = { id: number; name: string; cell: string; status: string; login: string; companies: { id: number; name: string }[]; areas: { id: number; name: string }[];
     today: Today; last_seen: string | null; last_lat: number | null; last_lng: number | null; waiting: number };
 type Visit = { at: string; kind: string; kind_label: string; note: string; shop: { acc_id: string; name: string; area: string }; lat: number | null; lng: number | null; order_total: number | null };
-type Tab = 'orders' | 'bookers' | 'day';
+type Tab = 'orders' | 'recoveries' | 'bookers' | 'day';
+type Rec = { id: number; status: string; at: string; amount: number; method: string; chq_no: string; chq_date: string | null; bank: string; note: string;
+    staff: string; staff_id: number; shop: { id: number; acc_id: string; name: string; area: string; cell: string }; balance_before: number | null;
+    lat: number | null; lng: number | null; voucher: string; received: number | null; reason: string; done_at: string | null };
 
 const fmt = (n: number) => Math.round(n || 0).toLocaleString('en-US');
 const fmt2 = (n: number) => (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -38,7 +41,7 @@ const ago = (iso: string | null) => { if (!iso) return 'never'; const m = Math.r
 const today = () => new Date().toISOString().slice(0, 10);
 const TH = 'sticky top-0 z-10 whitespace-nowrap border-b border-r border-slate-300 bg-slate-100 px-2 py-1.5 text-left font-bold text-slate-700';
 const TD = 'truncate whitespace-nowrap border-b border-r border-slate-200 px-2 py-[5px]';
-const KIND_COLOR: Record<string, string> = { order: '#16a34a', no_order: '#d97706', closed: '#64748b', visit: '#0284c7' };
+const KIND_COLOR: Record<string, string> = { order: '#16a34a', no_order: '#d97706', closed: '#64748b', visit: '#0284c7', recovery: '#7c3aed' };
 
 /* Leaflet (OpenStreetMap) from the CDN, loaded once. */
 let leafletP: Promise<any> | null = null;
@@ -97,16 +100,17 @@ export default function TradeBookers() {
     const [tab, setTab] = useState<Tab>(() => {
         if (typeof window === 'undefined') return 'orders';
         const t = new URLSearchParams(window.location.search).get('tab');
-        return t === 'bookers' || t === 'day' ? t : 'orders';
+        return t === 'bookers' || t === 'day' || t === 'recoveries' ? t : 'orders';
     });
     const [bookers, setBookers] = useState<BookerRow[] | null>(null);
     const [waiting, setWaiting] = useState(0);
-    const loadBookers = () => api.get('v1/sales/trade-bookers/').then(({ data }) => { setBookers(data.bookers); setWaiting(data.waiting); }).catch(() => setBookers([]));
+    const [recWaiting, setRecWaiting] = useState(0);
+    const loadBookers = () => api.get('v1/sales/trade-bookers/').then(({ data }) => { setBookers(data.bookers); setWaiting(data.waiting); setRecWaiting(data.recoveries || 0); }).catch(() => setBookers([]));
     useEffect(() => { loadBookers(); }, []);
     const [dayBooker, setDayBooker] = useState<number | null>(null);
 
     const tabs: { v: Tab; label: string }[] = [
-        { v: 'orders', label: `Booked Orders${waiting ? ` (${waiting})` : ''}` }, { v: 'bookers', label: 'Bookers' }, { v: 'day', label: "Booker's Day (map)" },
+        { v: 'orders', label: `Booked Orders${waiting ? ` (${waiting})` : ''}` }, { v: 'recoveries', label: `Recoveries${recWaiting ? ` (${recWaiting})` : ''}` }, { v: 'bookers', label: 'Bookers' }, { v: 'day', label: "Booker's Day (map)" },
     ];
     return (
         <div className="flex h-screen flex-col bg-[#dcdcf7] font-sans text-slate-900">
@@ -124,9 +128,169 @@ export default function TradeBookers() {
                 <button type="button" onClick={() => askClose(closeTradeWindow)} className={ACTION_BTN}><span className="underline">C</span>lose</button>
             </div>
             {tab === 'orders' && <OrdersTab bookers={bookers || []} setAsk={setAsk} onChange={loadBookers} />}
+            {tab === 'recoveries' && <RecoveriesTab bookers={bookers || []} setAsk={setAsk} onChange={loadBookers} />}
             {tab === 'bookers' && <BookersTab bookers={bookers} reload={loadBookers} onDay={(id) => { setDayBooker(id); setTab('day'); }} />}
             {tab === 'day' && <DayTab bookers={bookers || []} id={dayBooker} setId={setDayBooker} />}
             {ask && <ConfirmBox msg={ask.msg} onNo={() => { const fn = ask.no; setAsk(null); fn?.(); }} onYes={() => { const fn = ask.yes; setAsk(null); fn(); }} />}
+        </div>
+    );
+}
+
+/* ───────────────────────── Recoveries (money the bookers collected) ───────────────────────── */
+function RecoveriesTab({ bookers, setAsk, onChange }: { bookers: BookerRow[]; setAsk: (a: { msg: string; yes: () => void; no?: () => void }) => void; onChange: () => void }) {
+    const [status, setStatus] = useState('pending');
+    const [staff, setStaff] = useState('');
+    const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+    const [rows, setRows] = useState<Rec[] | null>(null);
+    const [accounts, setAccounts] = useState<{ id: number; acc_id: string; name: string }[]>([]);
+    const [def, setDef] = useState<{ cash: number | null; chq: number | null }>({ cash: null, chq: null });
+    const [into, setInto] = useState('');   // '' = cash → Cash, cheque → cheques in hand
+    const [selId, setSelId] = useState<number | null>(null);
+    const [ticked, setTicked] = useState<Set<number>>(new Set());
+    const [got, setGot] = useState<Record<number, string>>({});   // amount received from the booker, when it differs
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const load = () => {
+        setRows(null);
+        api.get('v1/sales/trade-recoveries/', { params: { status, staff: staff || undefined, date_from: from || undefined, date_to: to || undefined } })
+            .then(({ data }) => { setRows(data.rows); setAccounts(data.accounts); setDef({ cash: data.cash_account, chq: data.cheque_account }); })
+            .catch(() => setRows([]));
+    };
+    useEffect(() => { load(); setTicked(new Set()); }, [status, staff, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
+    const list = rows || [];
+    const sel = list.find((r) => r.id === selId) || null;
+    useEffect(() => { setReason(''); }, [selId]);
+    const amountOf = (r: Rec) => { const v = parseFloat(got[r.id] ?? ''); return isFinite(v) && got[r.id] !== '' && got[r.id] != null ? v : r.amount; };
+    const total = list.reduce((s, r) => s + r.amount, 0);
+    // Per booker: what he holds (waiting).
+    const held = useMemo(() => {
+        const m = new Map<string, { cash: number; cheques: number; n: number }>();
+        list.filter((r) => r.status === 'pending').forEach((r) => { const e = m.get(r.staff) || { cash: 0, cheques: 0, n: 0 }; if (r.method === 'cash') e.cash += r.amount; else e.cheques += r.amount; e.n++; m.set(r.staff, e); });
+        return [...m.entries()].sort((a, b) => b[1].cash - a[1].cash);
+    }, [list]);
+    const accName = (id: number | null) => accounts.find((a) => a.id === id)?.name || '';
+    const intoFor = (r: Rec) => (into ? Number(into) : r.method === 'cheque' ? def.chq : def.cash);
+
+    const confirmOne = async (r: Rec): Promise<boolean> => {
+        try {
+            const { data } = await api.post(`v1/sales/trade-recoveries/${r.id}/confirm/`, { amount: amountOf(r), receipt_as: intoFor(r) });
+            toast.success(`${r.shop.name}: Rs ${fmt2(amountOf(r))} → ${data.voucher_no}`);
+            return true;
+        } catch (e: any) { toast.error(`${r.shop.name}: ${e?.response?.data?.detail || 'Could not confirm.'}`, { duration: 8000 }); return false; }
+    };
+    const confirm = (targets: Rec[]) => {
+        const sum = targets.reduce((s, r) => s + amountOf(r), 0);
+        setAsk({
+            msg: `Confirm ${targets.length} recover${targets.length > 1 ? 'ies' : 'y'} — Rs ${fmt2(sum)}? Each becomes a Receipt Voucher on the shop's account (cash into ${accName(into ? Number(into) : def.cash) || 'Cash'}${!into ? `, cheques into ${accName(def.chq) || 'cheques in hand'} as pending` : ''}).`,
+            yes: async () => {
+                setBusy(true);
+                for (const r of targets) { if (!(await confirmOne(r))) break; }
+                setBusy(false); setTicked(new Set()); setSelId(null); load(); onChange();
+            },
+        });
+    };
+    const reject = (r: Rec) => setAsk({
+        msg: `Reject the recovery of ${r.shop.name} (Rs ${fmt2(r.amount)})?${reason ? `\nReason: ${reason}` : ''}`,
+        yes: async () => {
+            try { await api.post(`v1/sales/trade-recoveries/${r.id}/reject/`, { reason }); toast.success('Rejected.'); setSelId(null); load(); onChange(); }
+            catch (e: any) { toast.error(e?.response?.data?.detail || 'Could not reject.'); }
+        },
+    });
+    const IN = `${EDIT} h-8 !text-[13px] !font-normal`;
+    return (
+        <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${COA_SELECT} h-8 w-40 !text-[13px]`}>
+                    <option value="pending">Waiting</option><option value="confirmed">Confirmed</option><option value="rejected">Rejected</option><option value="all">All</option>
+                </select>
+                <select value={staff} onChange={(e) => setStaff(e.target.value)} className={`${COA_SELECT} h-8 w-48 !text-[13px]`}>
+                    <option value="">All bookers</option>{bookers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                <span className={`${LABEL} text-[13px]`}>From</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={`${IN} w-36`} />
+                <span className={`${LABEL} text-[13px]`}>To</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={`${IN} w-36`} />
+                <button type="button" onClick={load} title="Refresh" className={`${ACTION_BTN} !min-w-0 !px-3`}><RefreshCw size={14} /></button>
+                <span className="flex-1" />
+                {status === 'pending' && <>
+                    <span className={`${LABEL} text-[13px]`}>Receive in</span>
+                    <select value={into} onChange={(e) => setInto(e.target.value)} className={`${COA_SELECT} h-8 w-56 !text-[13px]`} title="The account the money goes into">
+                        <option value="">Cash → {accName(def.cash) || 'Cash'}, cheque → {accName(def.chq) || 'cheques'}</option>
+                        {accounts.map((a) => <option key={a.id} value={a.id}>{a.acc_id} {a.name}</option>)}
+                    </select>
+                    <span className="text-[13px] font-semibold text-slate-700">{ticked.size ? `${ticked.size} ticked` : `${list.length} · Rs ${fmt(total)}`}</span>
+                    <button type="button" disabled={busy || !list.length} onClick={() => confirm(ticked.size ? list.filter((r) => ticked.has(r.id)) : list)} className={`${ACTION_BTN} !bg-emerald-600 !text-white`}>
+                        {busy ? <Loader2 size={14} className="animate-spin" /> : ticked.size ? `Confirm ticked (${ticked.size})` : 'Confirm all'}</button>
+                </>}
+            </div>
+            {status === 'pending' && held.length > 0 && (
+                <div className="flex shrink-0 flex-wrap gap-2">
+                    {held.map(([name, h]) => (
+                        <div key={name} className="rounded-lg border border-[#c9cdf0] bg-white px-3 py-1.5 text-[13px]">
+                            <b>{name}</b> holds <b className="text-emerald-700">Rs {fmt(h.cash)}</b> cash{h.cheques ? <> + cheques <b>Rs {fmt(h.cheques)}</b></> : null} <span className="text-slate-400">({h.n})</span>
+                        </div>
+                    ))}
+                </div>
+            )}
+            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3">
+                <section className="flex min-h-0 flex-col overflow-hidden border border-[#c9cdf0] bg-white">
+                    <div className="min-h-0 flex-1 overflow-auto">
+                        <table className="w-full table-fixed border-collapse text-[13px] leading-tight">
+                            <colgroup>{[5, 15, 15, 31, 13, 21].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+                            <thead><tr>
+                                <th className={TH}>{status === 'pending' && <input type="checkbox" checked={!!list.length && ticked.size === list.length} onChange={(e) => setTicked(e.target.checked ? new Set(list.map((r) => r.id)) : new Set())} />}</th>
+                                {['Collected', 'Booker', 'Shop', 'How', status === 'confirmed' ? 'Voucher' : 'Amount'].map((h, k) => <th key={k} className={`${TH} ${k === 4 && status !== 'confirmed' ? '!text-right' : ''}`}>{h}</th>)}
+                            </tr></thead>
+                            <tbody>
+                                {!rows ? <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-400">Loading…</td></tr>
+                                    : !list.length ? <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-400">{status === 'pending' ? 'No recovery waiting.' : 'Nothing here.'}</td></tr>
+                                        : list.map((r) => (
+                                            <tr key={r.id} onClick={() => setSelId(r.id)} className={`cursor-pointer ${selId === r.id ? 'bg-[#2f5bd3] text-white' : 'hover:bg-indigo-50'}`}>
+                                                <td className={TD} onClick={(e) => e.stopPropagation()}>{status === 'pending' && <input type="checkbox" checked={ticked.has(r.id)} onChange={(e) => setTicked((t) => { const n = new Set(t); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} />}</td>
+                                                <td className={TD}>{when(r.at)}</td>
+                                                <td className={TD}>{r.staff}</td>
+                                                <td className={TD} title={`${r.shop.acc_id} ${r.shop.name} · ${r.shop.area}`}>{r.shop.name} <span className="opacity-60">· {r.shop.area}</span></td>
+                                                <td className={TD}>{r.method === 'cheque' ? `Chq ${r.chq_no}` : 'Cash'}</td>
+                                                <td className={`${TD} ${status !== 'confirmed' ? 'text-right font-semibold tabular-nums' : ''}`}>{status === 'confirmed' ? r.voucher : fmt2(r.amount)}{status === 'all' ? ` · ${r.status}` : ''}</td>
+                                            </tr>
+                                        ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+                <section className="flex min-h-0 flex-col overflow-hidden border border-[#c9cdf0] bg-white">
+                    {!sel ? <div className="flex flex-1 items-center justify-center px-6 text-center text-[14px] text-slate-500">Click a recovery to check it. When the booker hands over the money, Confirm — it becomes a Receipt Voucher on the shop&apos;s account (booker as saleman).</div> : (
+                        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+                            <div className="shrink-0 border-b border-slate-200 bg-[#f2f2fa] px-3 py-2 text-[13px] leading-snug">
+                                <div className="text-[15px] font-black text-[#1f2bd6]">{sel.shop.acc_id} {sel.shop.name}</div>
+                                <div className="text-slate-600">{sel.shop.area}{sel.shop.cell ? ` · ${sel.shop.cell}` : ''} · collected by <b>{sel.staff}</b> at {when(sel.at)}{sel.lat != null ? ' · location recorded' : ' · no location'}</div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 p-3 text-[13px]">
+                                {[['Amount (booker)', `Rs ${fmt2(sel.amount)}`], ['How', sel.method === 'cheque' ? 'Cheque' : 'Cash'],
+                                    ...(sel.method === 'cheque' ? [['Cheque no', sel.chq_no], ['Cheque date', sel.chq_date ? sel.chq_date.split('-').reverse().join('-') : '—'], ['Bank', sel.bank || '—']] : []),
+                                    ['Shop owed then', sel.balance_before != null ? `Rs ${fmt2(sel.balance_before)}` : '—'], ['Status', sel.status === 'pending' ? 'Waiting' : sel.status === 'confirmed' ? `Confirmed ${sel.voucher}` : 'Rejected']].map(([l, v]) => (
+                                    <div key={l} className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5"><div className="text-[11px] font-bold uppercase text-slate-500">{l}</div><div className="font-bold text-slate-800">{v}</div></div>
+                                ))}
+                            </div>
+                            {sel.note && <div className="mx-3 rounded bg-amber-50 px-2 py-1 text-[13px] font-semibold text-amber-900">Note: {sel.note}</div>}
+                            {sel.status === 'confirmed' && sel.received != null && sel.received !== sel.amount && <div className="mx-3 mt-2 rounded bg-red-50 px-2 py-1 text-[13px] font-semibold text-red-700">Received Rs {fmt2(sel.received)} from the booker (he entered Rs {fmt2(sel.amount)}).</div>}
+                            {sel.status === 'rejected' && <div className="mx-3 mt-2 rounded bg-red-50 px-2 py-1 text-[13px] font-semibold text-red-700">Rejected{sel.reason ? `: ${sel.reason}` : ''}</div>}
+                            {sel.status === 'pending' && (
+                                <div className="mt-auto flex flex-col gap-2 border-t border-slate-200 bg-[#f2f2fa] p-3">
+                                    <label className="flex items-center gap-2"><span className={`${LABEL} w-48`}>Received from the booker</span>
+                                        <input inputMode="decimal" value={got[sel.id] ?? String(sel.amount)} onChange={(e) => setGot((g) => ({ ...g, [sel.id]: e.target.value.replace(/[^0-9.]/g, '') }))} className={`${IN} w-40 text-right`} />
+                                        {amountOf(sel) !== sel.amount && <span className="text-[12px] font-bold text-red-600">short Rs {fmt2(sel.amount - amountOf(sel))}</span>}
+                                    </label>
+                                    <div className="text-[12px] text-slate-500">Goes into: <b>{accName(intoFor(sel)) || '—'}</b>{sel.method === 'cheque' ? ' as a pending cheque (it settles the bills when cashed)' : ''}</div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (to reject)" className={`${IN} min-w-0 flex-1`} />
+                                        <button type="button" onClick={() => reject(sel)} className={ACTION_BTN}>Reject</button>
+                                        <button type="button" disabled={busy} onClick={() => confirm([sel])} className={`${ACTION_BTN} !bg-emerald-600 !text-white`}>Confirm</button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </section>
+            </div>
         </div>
     );
 }
@@ -308,10 +472,10 @@ function BookersTab({ bookers, reload, onDay }: { bookers: BookerRow[] | null; r
             <p className="shrink-0 text-[13px] text-slate-700">Give each booker a login for the phone app (<b>Setup</b>), the companies whose products he books and his route (areas). Bookers are the salemen of <b>Sale Man</b> (File menu).</p>
             <section className="min-h-0 flex-1 overflow-auto border border-[#c9cdf0] bg-white">
                 <table className="w-full table-fixed border-collapse text-[13px] leading-tight">
-                    <colgroup>{[14, 11, 17, 15, 7, 7, 10, 7, 12].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
-                    <thead><tr>{['Booker', 'App login', 'Companies', 'Route (areas)', 'Shops', 'Orders', 'Booked', 'No order', 'Last seen'].map((h, k) => <th key={k} className={`${TH} ${k >= 4 && k <= 7 ? '!text-right' : ''}`}>{h}</th>)}</tr></thead>
+                    <colgroup>{[13, 10, 15, 14, 6, 6, 9, 9, 6, 12].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+                    <thead><tr>{['Booker', 'App login', 'Companies', 'Route (areas)', 'Shops', 'Orders', 'Booked', 'Recovery', 'No order', 'Last seen'].map((h, k) => <th key={k} className={`${TH} ${k >= 4 && k <= 8 ? '!text-right' : ''}`}>{h}</th>)}</tr></thead>
                     <tbody>
-                        {!bookers ? <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-400">Loading…</td></tr> : bookers.map((b) => (
+                        {!bookers ? <tr><td colSpan={10} className="px-3 py-8 text-center text-slate-400">Loading…</td></tr> : bookers.map((b) => (
                             <tr key={b.id} className={`hover:bg-indigo-50 ${b.status !== 'active' ? 'text-slate-400' : ''}`}>
                                 <td className={`${TD} font-bold`}>{b.name}</td>
                                 <td className={TD}>{b.login ? <span className="font-mono text-emerald-700">{b.login}</span> : <span className="text-slate-400">none</span>}</td>
@@ -320,6 +484,7 @@ function BookersTab({ bookers, reload, onDay }: { bookers: BookerRow[] | null; r
                                 <td className={`${TD} text-right`}>{b.today.shops}</td>
                                 <td className={`${TD} text-right`}>{b.today.orders}</td>
                                 <td className={`${TD} text-right font-semibold`}>{fmt(b.today.booked)}</td>
+                                <td className={`${TD} text-right font-semibold text-violet-700`}>{b.today.recovered ? fmt(b.today.recovered) : ''}</td>
                                 <td className={`${TD} text-right`}>{b.today.no_order}</td>
                                 <td className={TD}>
                                     <div className="flex items-center gap-1">
@@ -431,11 +596,11 @@ function DayTab({ bookers, id, setId }: { bookers: BookerRow[]; id: number | nul
                 </select>
                 <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className={`${EDIT} h-8 w-40 !text-[13px] !font-normal`} />
                 {d?.today && <span className="text-[13px] font-semibold text-slate-700">
-                    {d.today.shops} of {d.route_shops} shops visited · {d.today.orders} orders · Rs {fmt(d.today.booked)} · {d.today.no_order} no order/closed · {d.pings.length} location points
+                    {d.today.shops} of {d.route_shops} shops visited · {d.today.orders} orders · Rs {fmt(d.today.booked)} · {d.today.no_order} no order/closed · recovery Rs {fmt(d.today.recovered || 0)} · {d.pings.length} location points
                 </span>}
                 <span className="flex-1" />
                 <span className="flex items-center gap-3 text-[12px] font-semibold">
-                    {Object.entries({ order: 'Order', no_order: 'No order', closed: 'Closed' }).map(([k, l]) => <span key={k} className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-full" style={{ background: KIND_COLOR[k] }} />{l}</span>)}
+                    {Object.entries({ order: 'Order', recovery: 'Recovery', no_order: 'No order', closed: 'Closed' }).map(([k, l]) => <span key={k} className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-full" style={{ background: KIND_COLOR[k] }} />{l}</span>)}
                     <span className="flex items-center gap-1"><span className="inline-block h-1 w-5 bg-[#2B2F8F]" />Route</span>
                 </span>
             </div>

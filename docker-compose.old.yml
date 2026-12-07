@@ -96,7 +96,7 @@ services:
 
   # Internal reverse proxy for the old stack. Listens on plain HTTP :80 inside the
   # "edge" network only (no host ports). The live nginx terminates TLS for
-  # old.alqavitraders.com and proxies to this container by its alias "oldnginx".
+  # alqavitraders.com and proxies to this container by its alias "oldnginx".
   oldnginx:
     image: nginx:alpine
     restart: always

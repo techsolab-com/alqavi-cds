@@ -17,11 +17,12 @@ const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api').rep
 const K = { access: 'bk_access', refresh: 'bk_refresh', shops: 'bk_shops', products: 'bk_products', me: 'bk_me', queue: 'bk_queue' };
 const PING_MS = 120000;
 
-type Shop = { id: number; acc_id: string; name: string; area: string; cell: string; address: string; balance: number; limit: number | null; today: string };
+type Shop = { id: number; acc_id: string; name: string; area: string; cell: string; address: string; balance: number; limit: number | null; today: string; recovery_waiting?: number };
 type Prod = { id: string; pid: string; name: string; company: string; tp: number; retail: number; stock: number; carton: number };
-type Me = { id: number; name: string; companies: string[]; areas: string[]; today: { visits: number; shops: number; orders: number; booked: number; no_order: number } };
+type Me = { id: number; name: string; companies: string[]; areas: string[]; today: { visits: number; shops: number; orders: number; booked: number; no_order: number; recoveries?: number; recovered?: number } };
 type Line = { qty: number; bonus: number };
-type Job = { kind: 'order' | 'visit'; body: any; label: string };
+type Job = { kind: 'order' | 'visit' | 'recovery'; body: any; label: string };
+const JOB_URL: Record<Job['kind'], string> = { order: 'sales/trade-booker/order/', visit: 'sales/trade-booker/visit/', recovery: 'sales/trade-booker/recovery/' };
 
 const ls = {
     get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) as T : d; } catch { return d; } },
@@ -112,6 +113,7 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
     const [tab, setTab] = useState<'shops' | 'orders'>('shops');
     const [shop, setShop] = useState<Shop | null>(null);
     const [booking, setBooking] = useState(false);
+    const [collecting, setCollecting] = useState(false);
     const [toast, setToast] = useState<{ t: string; ok: boolean } | null>(null);
     const [gps, setGps] = useState<'ok' | 'off' | '?'>('?');
     const say = (t: string, ok = true) => { setToast({ t, ok }); setTimeout(() => setToast(null), 3500); };
@@ -138,7 +140,7 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
             while (q.length) {
                 const j = q[0];
                 try {
-                    await http.post(j.kind === 'order' ? 'sales/trade-booker/order/' : 'sales/trade-booker/visit/', j.body);
+                    await http.post(JOB_URL[j.kind] || JOB_URL.visit, j.body);
                 } catch (e: any) {
                     if (!e?.response) { setOnline(false); break; }   // still no internet
                     say(`Not sent: ${j.label} — ${errText(e)}`, false);   // refused: drop it, say why
@@ -175,7 +177,7 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
 
     const send = async (job: Job) => {
         try {
-            const { data } = await http.post(job.kind === 'order' ? 'sales/trade-booker/order/' : 'sales/trade-booker/visit/', job.body);
+            const { data } = await http.post(JOB_URL[job.kind], job.body);
             setOnline(true);
             return data;
         } catch (e: any) {
@@ -198,6 +200,17 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
             setShop(null);
         } catch (e) { say(errText(e), false); }
     };
+
+    if (shop && collecting) {
+        return <RecoveryForm shop={shop} onBack={() => setCollecting(false)} onSend={async (body) => {
+            const w = await where();
+            const r = await send({ kind: 'recovery', label: `recovery of ${shop.name} (Rs ${money(body.amount)})`,
+                body: { account: shop.id, ...body, ...w, client_ref: ref(), at: new Date().toISOString() } });
+            setShops((s) => { const n = s.map((x) => (x.id === shop.id ? { ...x, today: x.today === 'order' ? 'order' : 'recovery', recovery_waiting: (x.recovery_waiting || 0) + body.amount } : x)); ls.set(K.shops, n); return n; });
+            say(r?.queued ? 'Recovery saved on the phone — it goes to the office when the internet is back.' : `Recovery saved: Rs ${money(body.amount)} — waiting for the office.`);
+            setCollecting(false); setShop(null); load();
+        }} />;
+    }
 
     if (shop && booking) {
         return <OrderForm shop={shop} prods={prods} onBack={() => setBooking(false)} onSend={async (items, note) => {
@@ -223,8 +236,8 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
                     <button onClick={() => { if (confirm('Sign out?')) onSignOut(); }} className="rounded-lg bg-white/15 px-2 py-1 text-xs font-bold">Sign out</button>
                 </div>
                 {me && (
-                    <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
-                        {[['Shops', me.today.shops], ['Orders', me.today.orders], ['Booked', money(me.today.booked)], ['No order', me.today.no_order]].map(([l, v]) => (
+                    <div className="mt-2 grid grid-cols-5 gap-1.5 text-center">
+                        {[['Shops', me.today.shops], ['Orders', me.today.orders], ['Booked', money(me.today.booked)], ['Recovery', money(me.today.recovered || 0)], ['No order', me.today.no_order]].map(([l, v]) => (
                             <div key={l as string} className="rounded-lg bg-white/10 py-1"><div className="text-[15px] font-black">{v}</div><div className="text-[10px] text-indigo-200">{l}</div></div>
                         ))}
                     </div>
@@ -233,7 +246,7 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
                 {queue.length > 0 && <div className="mt-2 rounded-lg bg-[#FFD21F] px-2 py-1 text-xs font-bold text-[#1F2370]">{queue.length} waiting to be sent (no internet)</div>}
                 <div className="mt-2 grid grid-cols-2 gap-1 rounded-xl bg-white/10 p-1">
                     {(['shops', 'orders'] as const).map((t) => (
-                        <button key={t} onClick={() => setTab(t)} className={`rounded-lg py-1.5 text-sm font-bold ${tab === t ? 'bg-white text-[#2B2F8F]' : 'text-white'}`}>{t === 'shops' ? 'My Shops' : "Today's Orders"}</button>
+                        <button key={t} onClick={() => setTab(t)} className={`rounded-lg py-1.5 text-sm font-bold ${tab === t ? 'bg-white text-[#2B2F8F]' : 'text-white'}`}>{t === 'shops' ? 'My Shops' : 'Today'}</button>
                     ))}
                 </div>
             </header>
@@ -252,7 +265,11 @@ function Booker({ onSignOut }: { onSignOut: () => void }) {
                             {shop.limit ? <div className="flex-1 rounded-xl bg-slate-100 p-2.5"><div className="text-[11px] font-bold uppercase text-slate-500">Credit limit</div><div className="text-lg font-black text-slate-800">Rs {money(shop.limit)}</div></div> : null}
                         </div>
                         {shop.limit && shop.balance >= shop.limit ? <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">Over the credit limit — collect payment first.</div> : null}
-                        <button onClick={() => setBooking(true)} className="mt-4 h-14 w-full rounded-2xl bg-emerald-600 text-lg font-black text-white">Book Order</button>
+                        {shop.recovery_waiting ? <div className="mt-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-bold text-[#2B2F8F]">Rs {money(shop.recovery_waiting)} you collected is waiting for the office.</div> : null}
+                        <div className="mt-4 grid grid-cols-2 gap-2">
+                            <button onClick={() => setBooking(true)} className="h-14 rounded-2xl bg-emerald-600 text-lg font-black text-white">Book Order</button>
+                            <button onClick={() => setCollecting(true)} className="h-14 rounded-2xl bg-[#2B2F8F] text-lg font-black text-white">Recovery</button>
+                        </div>
                         <div className="mt-2 grid grid-cols-2 gap-2">
                             <button onClick={() => visit(shop, 'no_order')} className="h-12 rounded-2xl bg-amber-100 font-bold text-amber-900">No Order</button>
                             <button onClick={() => visit(shop, 'closed')} className="h-12 rounded-2xl bg-slate-200 font-bold text-slate-800">Shop Closed</button>
@@ -272,7 +289,7 @@ function ShopList({ shops, onPick }: { shops: Shop[]; onPick: (s: Shop) => void 
         return t ? shops.filter((s) => s.name.toLowerCase().includes(t) || s.acc_id.includes(t) || s.area.toLowerCase().includes(t)) : shops;
     }, [shops, q]);
     const done = shops.filter((s) => s.today).length;
-    const chip: Record<string, [string, string]> = { order: ['Order ✓', 'bg-emerald-100 text-emerald-800'], no_order: ['No order', 'bg-amber-100 text-amber-800'], closed: ['Closed', 'bg-slate-200 text-slate-700'], visit: ['Visited', 'bg-sky-100 text-sky-800'] };
+    const chip: Record<string, [string, string]> = { order: ['Order ✓', 'bg-emerald-100 text-emerald-800'], no_order: ['No order', 'bg-amber-100 text-amber-800'], closed: ['Closed', 'bg-slate-200 text-slate-700'], visit: ['Visited', 'bg-sky-100 text-sky-800'], recovery: ['Paid ✓', 'bg-indigo-100 text-indigo-800'] };
     return (
         <div className="flex-1 p-3">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search shop, code or area" className="mb-2 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base outline-none focus:border-[#2B2F8F]" />
@@ -383,10 +400,77 @@ function OrderForm({ shop, prods, onBack, onSend }: { shop: Shop; prods: Prod[];
     );
 }
 
+function RecoveryForm({ shop, onBack, onSend }: { shop: Shop; onBack: () => void; onSend: (body: { amount: number; method: string; chq_no: string; chq_date: string; bank: string; note: string }) => Promise<void> }) {
+    const [amount, setAmount] = useState('');
+    const [method, setMethod] = useState<'cash' | 'cheque'>('cash');
+    const [chqNo, setChqNo] = useState(''); const [chqDate, setChqDate] = useState(''); const [bank, setBank] = useState('');
+    const [note, setNote] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState('');
+    const due = Math.max(0, shop.balance - (shop.recovery_waiting || 0));
+    const amt = parseFloat(amount) || 0;
+    const submit = async () => {
+        if (busy) return;
+        if (amt <= 0) { setErr('Enter the amount received.'); return; }
+        if (method === 'cheque' && !chqNo.trim()) { setErr('Enter the cheque number.'); return; }
+        if (amt > due + 1 && !confirm(`Rs ${money(amt)} is more than the shop owes (Rs ${money(due)}). The extra stays as the shop's advance. Save?`)) return;
+        setBusy(true); setErr('');
+        try { await onSend({ amount: Math.round(amt * 100) / 100, method, chq_no: chqNo.trim(), chq_date: chqDate, bank: bank.trim(), note: note.trim() }); }
+        catch (e) { setErr(errText(e, 'The recovery was not saved.')); }
+        finally { setBusy(false); }
+    };
+    const F = 'h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base outline-none focus:border-[#2B2F8F]';
+    return (
+        <div className="mx-auto flex min-h-screen max-w-xl flex-col bg-slate-100">
+            <header className="sticky top-0 z-10 bg-[#2B2F8F] px-4 py-3 text-white shadow">
+                <div className="flex items-center gap-2">
+                    <button onClick={() => { if (!amount || confirm('Leave without saving?')) onBack(); }} className="rounded-lg bg-white/15 px-3 py-1.5 text-sm font-bold">‹ Back</button>
+                    <div className="min-w-0 flex-1"><div className="truncate font-black">{shop.name}</div><div className="truncate text-xs text-indigo-200">Recovery · payment received</div></div>
+                </div>
+            </header>
+            <div className="flex flex-1 flex-col gap-3 p-4">
+                <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-2xl bg-white p-3 shadow-sm"><div className="text-[11px] font-bold uppercase text-slate-500">Shop owes</div><div className="text-xl font-black text-red-600">Rs {money(due)}</div></div>
+                    <div className="rounded-2xl bg-white p-3 shadow-sm"><div className="text-[11px] font-bold uppercase text-slate-500">After this</div><div className={`text-xl font-black ${due - amt > 0 ? 'text-slate-800' : 'text-emerald-700'}`}>Rs {money(due - amt)}</div></div>
+                </div>
+                {shop.recovery_waiting ? <div className="rounded-lg bg-indigo-50 px-3 py-2 text-xs font-bold text-[#2B2F8F]">Rs {money(shop.recovery_waiting)} collected earlier is still waiting for the office (already taken off above).</div> : null}
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-white p-1 shadow-sm">
+                    {(['cash', 'cheque'] as const).map((m) => (
+                        <button key={m} onClick={() => setMethod(m)} className={`h-11 rounded-lg text-base font-black ${method === m ? 'bg-[#2B2F8F] text-white' : 'text-slate-600'}`}>{m === 'cash' ? 'Cash' : 'Cheque'}</button>
+                    ))}
+                </div>
+                <label className="text-sm font-bold text-slate-600">Amount received (Rs)
+                    <input inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0"
+                        className="mt-1 h-16 w-full rounded-2xl border-2 border-[#2B2F8F] bg-white px-4 text-center text-3xl font-black text-slate-900 outline-none" />
+                </label>
+                {due > 0 && <button onClick={() => setAmount(String(Math.round(due)))} className="h-10 rounded-xl bg-white text-sm font-bold text-[#2B2F8F] shadow-sm">Full balance · Rs {money(due)}</button>}
+                {method === 'cheque' && (
+                    <div className="flex flex-col gap-2 rounded-2xl bg-white p-3 shadow-sm">
+                        <input value={chqNo} onChange={(e) => setChqNo(e.target.value)} placeholder="Cheque number" className={F} />
+                        <label className="text-xs font-bold text-slate-500">Cheque date<input type="date" value={chqDate} onChange={(e) => setChqDate(e.target.value)} className={`${F} mt-1`} /></label>
+                        <input value={bank} onChange={(e) => setBank(e.target.value)} placeholder="Bank (e.g. HBL)" className={F} />
+                    </div>
+                )}
+                <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={250} placeholder="Note for the office (optional)" className={F} />
+                {err && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{err}</div>}
+                <button onClick={submit} disabled={busy} className="mt-auto h-14 w-full rounded-2xl bg-emerald-600 text-lg font-black text-white disabled:opacity-50">
+                    {busy ? 'Saving…' : amt > 0 ? `Save recovery · Rs ${money(amt)}` : 'Save recovery'}
+                </button>
+                <div className="text-center text-xs text-slate-500">Give the money to the office — it is added to the shop&apos;s account when the office confirms it.</div>
+            </div>
+        </div>
+    );
+}
+
 function TodayOrders() {
     const [d, setD] = useState<{ today: Me['today']; orders: any[] } | null>(null);
+    const [rec, setRec] = useState<{ rows: any[]; cash_held: number; cheques_held: number } | null>(null);
     const [msg, setMsg] = useState('');
-    useEffect(() => { http.get('sales/trade-booker/orders/').then(({ data }) => setD(data)).catch((e) => setMsg(errText(e))); }, []);
+    useEffect(() => {
+        http.get('sales/trade-booker/orders/').then(({ data }) => setD(data)).catch((e) => setMsg(errText(e)));
+        http.get('sales/trade-booker/recoveries/').then(({ data }) => setRec(data)).catch(() => { /* older office system */ });
+    }, []);
+    const recLabel: Record<string, string> = { pending: 'Waiting for office', confirmed: 'Received by office', rejected: 'Rejected' };
     const label: Record<string, string> = { booked: 'Waiting for office', finalized: 'Invoiced', cancelled: 'Cancelled' };
     if (msg) return <div className="p-8 text-center text-sm text-slate-500">{msg}</div>;
     if (!d) return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
@@ -406,6 +490,33 @@ function TodayOrders() {
                 ))}
                 {!d.orders.length && <div className="p-8 text-center text-sm text-slate-500">No orders yet today.</div>}
             </div>
+            {rec && (
+                <>
+                    <div className="mb-2 mt-5 flex items-end justify-between">
+                        <div className="text-xs font-bold text-slate-500">{rec.rows.length} recoveries · Rs {money(d.today.recovered || 0)}</div>
+                    </div>
+                    {(rec.cash_held > 0 || rec.cheques_held > 0) && (
+                        <div className="mb-2 rounded-2xl bg-[#2B2F8F] p-3 text-white shadow-sm">
+                            <div className="text-[11px] font-bold uppercase text-indigo-200">With you — give to the office</div>
+                            <div className="text-2xl font-black">Rs {money(rec.cash_held)} cash</div>
+                            {rec.cheques_held > 0 && <div className="text-xs font-bold text-indigo-200">+ {rec.cheques_held} cheque{rec.cheques_held > 1 ? 's' : ''}</div>}
+                        </div>
+                    )}
+                    <div className="flex flex-col gap-2">
+                        {rec.rows.map((r) => (
+                            <div key={r.id} className="rounded-2xl bg-white p-3 shadow-sm">
+                                <div className="flex items-start gap-2">
+                                    <div className="min-w-0 flex-1"><div className="truncate font-bold">{r.shop.name}</div>
+                                        <div className="text-xs text-slate-500">{new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.method === 'cheque' ? `Cheque ${r.chq_no}` : 'Cash'}</div></div>
+                                    <div className="text-right"><div className="font-black text-emerald-700">Rs {money(r.amount)}</div>
+                                        <span className={`text-[11px] font-bold ${r.status === 'confirmed' ? 'text-emerald-700' : r.status === 'rejected' ? 'text-red-600' : 'text-amber-700'}`}>{recLabel[r.status] || r.status}{r.voucher ? ` · ${r.voucher}` : ''}{r.status === 'confirmed' && r.received != null && r.received !== r.amount ? ` · got Rs ${money(r.received)}` : ''}</span></div>
+                                </div>
+                                {r.status === 'rejected' && r.reason && <div className="mt-1 text-xs font-semibold text-red-600">{r.reason}</div>}
+                            </div>
+                        ))}
+                    </div>
+                </>
+            )}
         </div>
     );
 }

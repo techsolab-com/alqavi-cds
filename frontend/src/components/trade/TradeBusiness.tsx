@@ -32,8 +32,8 @@ type Pos = {
 };
 type Bill = { id: string; no: string; date: string; due: string; age: number; late_days: number; net: number; owed: number; companies: { name: string; amount: number }[] };
 type Shop = { id: number; acc_id: string; name: string; area: string; cell: string; balance: number; limit: number | null; credit: number; late: number; oldest: number;
-    last_paid: string | null; last_paid_amt: number; bills: Bill[] };
-type Booker = { id: number | null; name: string; cell: string; active: boolean; credit: number; late: number; bills: number; shop_count: number; buckets: number[];
+    last_paid: string | null; last_paid_amt: number; bills: Bill[]; recovery_waiting?: number };
+type Booker = { id: number | null; name: string; cell: string; active: boolean; credit: number; late: number; bills: number; shop_count: number; buckets: number[]; recovery_waiting?: number;
     companies: { name: string; amount: number }[]; shops: Shop[] };
 type Credit = { upto: string; from: string | null; company: string; bucket_labels: string[]; total: number; bills_total: number; late: number; buckets: number[];
     bookers: Booker[]; old: { id: number; acc_id: string; name: string; area: string; cell: string; balance: number; amount: number }[]; old_total: number;
@@ -523,6 +523,7 @@ function CreditTab({ c }: { c: Credit }) {
                             <div className="min-w-0">
                                 <div className="text-[19px] font-black">{b.name}</div>
                                 <div className="text-[12.5px] font-semibold text-slate-500">{b.cell || 'no cell no.'} · {b.shop_count} shops · {b.bills} bills owed</div>
+                                {!!b.recovery_waiting && <div className="mt-1 inline-block rounded-md bg-violet-100 px-2 py-0.5 text-[12px] font-bold text-violet-800">Rs {n0(b.recovery_waiting)} collected in the app — waiting for the office to confirm</div>}
                             </div>
                             <span className="flex-1" />
                             <div className="text-right"><div className="text-[11px] font-bold uppercase text-slate-500">Credit in market</div><div className="text-[26px] font-black tabular-nums text-amber-600">{rs(b.credit)}</div></div>
@@ -559,7 +560,7 @@ function CreditTab({ c }: { c: Credit }) {
                                                     <div className="truncate pl-[18px] text-[11.5px] text-slate-400">{[s.area, s.cell].filter(Boolean).join(' · ') || '—'}</div>
                                                 </td>
                                                 <td className={`${TD} text-right`}>{s.bills.length}</td>
-                                                <td className={`${TD} text-right font-black tabular-nums text-amber-700`}>{n0(s.credit)}</td>
+                                                <td className={`${TD} text-right font-black tabular-nums text-amber-700`}>{n0(s.credit)}{!!s.recovery_waiting && <div className="text-[10.5px] font-bold text-violet-700">− {n0(s.recovery_waiting)} collected</div>}</td>
                                                 <td className={`${TD} text-right tabular-nums ${s.late ? 'font-bold text-red-600' : 'text-slate-300'}`}>{s.late ? n0(s.late) : '—'}</td>
                                                 <td className={`${TD} text-right`}><span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-bold text-white" style={{ background: AGE_COLORS[s.oldest <= 15 ? 0 : s.oldest <= 30 ? 1 : s.oldest <= 60 ? 2 : s.oldest <= 90 ? 3 : 4] }}>{s.oldest} d</span></td>
                                                 <td className={`${TD} text-slate-500`}>{s.last_paid ? <>{dmy(s.last_paid)} <span className="tabular-nums text-slate-400">({n0(s.last_paid_amt)})</span></> : 'never'}</td>
