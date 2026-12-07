@@ -167,6 +167,9 @@ class VoucherViewSet(viewsets.ViewSet):
     @staticmethod
     def next_no(date=None):
         """V + 2-digit year + 6-digit sequence, continuing the legacy numbers."""
+        from .offline_ctx import current
+        if current() is not None and current().voucher_no:   # an offline receipt: its own number
+            return current().take_voucher_no()
         yy = (date or datetime.date.today()).strftime('%y')
         prefix = f'V{yy}'
         last = Voucher.objects.filter(voucher_no__startswith=prefix).aggregate(m=Max('voucher_no'))['m']
@@ -191,7 +194,8 @@ class VoucherViewSet(viewsets.ViewSet):
             return self._create_payment(request)
         if request.data.get('vtype') == 'expense':
             return self._create_expense(request)
-        return self._create_receipt(request)
+        from .offline import remembered
+        return remembered(request, 'receipt', lambda: self._create_receipt(request))
 
     def _create_payment(self, request):
         """Payment voucher. Body: {vtype:'payment', date?, pay_to, pay_from, amount,

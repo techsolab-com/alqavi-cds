@@ -2167,7 +2167,9 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
                 : `Invoice ${invs[0]?.tracking_id || invoiceNo} saved.`, { duration: invs.length > 1 ? 8000 : 4000 });
             if (print && order?.id) {
                 // The first invoice prints; the print window has buttons for the bill's other invoices.
-                const url = `/admin/trade/invoice/${order.id}?print=1&size=${printSize}${prices ? '' : '&prices=0'}`;
+                const url = String(order.id).startsWith('off-')   // made offline: printed from this PC
+                    ? `/admin/trade/offline-invoice?id=${order.id}&print=1&size=${printSize}${prices ? '' : '&prices=0'}`
+                    : `/admin/trade/invoice/${order.id}?print=1&size=${printSize}${prices ? '' : '&prices=0'}`;
                 if (printWin && !printWin.closed) printWin.location.href = url;
                 else openPopup(url);
             }

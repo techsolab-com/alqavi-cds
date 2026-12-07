@@ -468,7 +468,7 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
                 <div className="no-print mx-auto mb-4 flex w-fit flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-semibold text-amber-900">
                     This bill was saved as {inv.parts!.length} invoices, one per company:
                     {inv.parts!.map((pt) => (
-                        <a key={pt.id} href={`/admin/trade/invoice/${pt.id}?size=${size}${prices ? '' : '&prices=0'}`}
+                        <a key={pt.id} href={pt.id.startsWith('off-') ? `/admin/trade/offline-invoice?id=${pt.id}&size=${size}${prices ? '' : '&prices=0'}` : `/admin/trade/invoice/${pt.id}?size=${size}${prices ? '' : '&prices=0'}`}
                             className={`rounded-md border px-2.5 py-1 ${pt.id === inv.id ? 'border-amber-700 bg-amber-700 text-white' : 'border-amber-400 bg-white text-amber-900 hover:bg-amber-100'}`}>
                             {pt.invoice_no}{pt.company ? ` · ${pt.company}` : ''}
                         </a>

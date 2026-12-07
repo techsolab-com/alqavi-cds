@@ -14,6 +14,9 @@ ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', '*').split(',')
 
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
+# Offline-capable office PCs tag Sale Invoice / Receipt saves (see sales/offline.py).
+from corsheaders.defaults import default_headers  # noqa: E402
+CORS_ALLOW_HEADERS = (*default_headers, 'x-client-ref', 'x-offline-device')
 
 # Behind the nginx TLS-terminating proxy: trust X-Forwarded-Proto so Django builds
 # absolute URLs (e.g. media) with the https scheme instead of http (mixed content).

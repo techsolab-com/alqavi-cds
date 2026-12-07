@@ -1,5 +1,7 @@
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import { installOffline } from './offline/adapter';
+import { updateTokens } from './offline/auth';
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api').replace(/\/$/, '') + '/';
 
@@ -85,6 +87,9 @@ api.interceptors.response.use(
                     });
                     const newAccessToken = response.data.access;
                     sessionStorage.setItem('accessToken', newAccessToken);
+                    // The server rotates the refresh token: keep the new one, or the next refresh fails.
+                    if (response.data.refresh) sessionStorage.setItem('refreshToken', response.data.refresh);
+                    updateTokens(newAccessToken, response.data.refresh);
                     api.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
                     originalRequest.headers['Authorization'] = `Bearer ${newAccessToken}`;
                     return api(originalRequest);
@@ -102,5 +107,8 @@ api.interceptors.response.use(
         return Promise.reject(error);
     }
 );
+
+// Offline working (only on a PC set up in Trade › Offline Setup).
+installOffline(api);
 
 export default api;

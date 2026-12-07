@@ -6,6 +6,7 @@ from .models import (
     SaleReturn, SaleReturnItem
 )
 from modules.products.models import Product
+from .offline_ctx import allow_short
 
 class OrderItemSerializer(serializers.ModelSerializer):
     product_name = serializers.SerializerMethodField()
@@ -299,7 +300,8 @@ class CreateOrderSerializer(serializers.ModelSerializer):
                             if not batch:
                                 raise drf_serializers.ValidationError(
                                     f"Selected batch for '{product.product_name}' was not found.")
-                            if status_val == 'DELIVERED' and batch.quantity < deduct_units:
+                            if status_val == 'DELIVERED' and batch.quantity < deduct_units and not allow_short(
+                                    f"{product.product_name}: batch exp {batch.expiry_date or '-'} had {batch.quantity}, sold {deduct_units}"):
                                 raise drf_serializers.ValidationError(
                                     f"Insufficient stock in batch (exp {batch.expiry_date or '—'}) for "
                                     f"'{product.product_name}'. (Available: {batch.quantity}, Required: {deduct_units})")
@@ -356,7 +358,8 @@ class CreateOrderSerializer(serializers.ModelSerializer):
                                 if not stock:
                                     raise drf_serializers.ValidationError(f"Product '{product.product_name}' is not registered in the selected warehouse.")
                                 
-                                if stock.total_quantity < deduct_units:
+                                if stock.total_quantity < deduct_units and not allow_short(
+                                        f"{product.product_name}: stock had {stock.total_quantity}, sold {deduct_units}"):
                                     raise drf_serializers.ValidationError(f"Insufficient stock for '{product.product_name}' in selected warehouse. (Available: {stock.total_quantity}, Required: {deduct_units})")
 
                                 stock.total_quantity = F('total_quantity') - deduct_units
@@ -374,7 +377,8 @@ class CreateOrderSerializer(serializers.ModelSerializer):
                                 # Fallback to default stock if no warehouse provided (though UI should prevent this)
                                 if product.stock:
                                     stock = product.stock
-                                    if stock.total_quantity < deduct_units:
+                                    if stock.total_quantity < deduct_units and not allow_short(
+                                            f"{product.product_name}: stock had {stock.total_quantity}, sold {deduct_units}"):
                                         raise drf_serializers.ValidationError(f"Insufficient stock for '{product.product_name}'. (Available: {stock.total_quantity}, Required: {deduct_units})")
 
                                     stock.total_quantity = F('total_quantity') - deduct_units

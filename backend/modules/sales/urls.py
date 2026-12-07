@@ -6,6 +6,7 @@ from .views import (
 )
 from .trade_returns import TradeSaleReturnViewSet
 from .vouchers import VoucherViewSet
+from . import offline as off
 from .trade_purchases import TradePurchaseViewSet, TradePurchaseOrderViewSet, TradePurchaseReturnViewSet
 from .trade_cards import TradeCardViewSet
 from .trade_partners import TradePartnershipViewSet
@@ -77,6 +78,17 @@ urlpatterns = [
     path('trade-recoveries/', tb.recoveries),
     path('trade-recoveries/<int:pk>/confirm/', tb.recovery_confirm),
     path('trade-recoveries/<int:pk>/reject/', tb.recovery_reject),
+    # Offline working (office PCs during load-shedding)
+    path('offline/ping/', off.ping),
+    path('offline/register/', off.register),
+    path('offline/devices/', off.devices),
+    path('offline/devices/<int:pk>/retire/', off.device_retire),
+    path('offline/device/<str:code>/', off.device_info),
+    path('offline/snapshot/', off.snapshot),
+    path('offline/sync/', off.sync),
+    path('offline/entries/', off.entries),
+    path('offline/entries/<int:pk>/retry/', off.entry_retry),
+    path('offline/entries/<int:pk>/discard/', off.entry_discard),
     path('trade-bookers/', tb.bookers_list),
     path('trade-bookers/<int:pk>/setup/', tb.booker_setup),
     path('trade-bookers/<int:pk>/day/', tb.booker_day),

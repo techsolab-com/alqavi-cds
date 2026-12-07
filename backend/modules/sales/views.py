@@ -695,6 +695,10 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
         shared out by each company's amount; each invoice's previous balance
         carries on from the one before. All are saved, or none.
         -> {bill_ref, invoices: [{id, tracking_id, company, net, cash, card}]}"""
+        from .offline import remembered
+        return remembered(request, 'sale', lambda: self._trade_split(request))
+
+    def _trade_split(self, request):
         from .trade_checks import NeedsConfirm
         try:
             out = self.save_bill(request, request.data)
@@ -750,6 +754,9 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
                             payment_status='UNPAID' if c <= 0 else ('PAID' if c >= net else 'PARTIAL'))
                 if gi == 0 and first_extra:
                     body.update(first_extra)
+                from .offline_ctx import current as _offline
+                if _offline() is not None:
+                    _offline().company = co.pk if co else None
                 ser = CreateOrderSerializer(data=body, context={'request': request})
                 ser.is_valid(raise_exception=True)
                 self.perform_create(ser)

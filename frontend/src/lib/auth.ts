@@ -1,6 +1,8 @@
 'use client';
 
 import api from './axios';
+import { getDevice } from './offline/state';
+import { offlineLogin, rememberLogin } from './offline/auth';
 
 export type UserRole = 'admin' | 'customer' | 'supplier' | 'staff' | 'manager';
 
@@ -116,12 +118,25 @@ export const authService = {
             const refreshToken = data.refresh;
             const safeUser = data.user as User;
             authService.setSession(token, refreshToken, safeUser);
+            // A PC set up for offline work remembers this login (password as a hash) for days without internet.
+            if (getDevice()) rememberLogin(emailOrUsername, password, safeUser, token, refreshToken).catch(() => {});
             if (typeof window !== 'undefined') {
                 sessionStorage.setItem('admin_session_start', String(Date.now())); // fresh dashboard session timer
             }
             return { user: safeUser, token };
         } catch (error: any) {
             const isNetworkError = !error.response;
+            // No internet on a set-up PC: sign in from the login remembered on this PC.
+            if (isNetworkError && getDevice()) {
+                const c = await offlineLogin(emailOrUsername, password);
+                if (c) {
+                    authService.setSession(c.access, c.refresh, c.user);
+                    sessionStorage.setItem('admin_session_start', String(Date.now()));
+                    sessionStorage.setItem('offline_login', '1');
+                    return { user: c.user, token: c.access };
+                }
+                throw new Error('No internet. On this PC you can sign in offline only with a user who signed in here before while online.');
+            }
             console.error("Login Error:", error.response?.data || error.message);
             const errorMessage = error.response?.data?.detail ||
                 error.response?.data?.message ||

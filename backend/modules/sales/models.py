@@ -353,6 +353,9 @@ class Order(models.Model):
         """Next Trade 1.0 sale invoice number: 'S' + 2-digit year + 6-digit
         sequence, e.g. S26000912. The sequence restarts each year."""
         import datetime
+        from .offline_ctx import current
+        if current() is not None:          # an offline bill: the number printed on the PC
+            return current().take_sale_no()
         prefix = f"S{(on_date or datetime.date.today()).year % 100:02d}"
         last = 0
         for tid in Order.objects.filter(tracking_id__startswith=prefix).values_list('tracking_id', flat=True):
@@ -1236,3 +1239,50 @@ class BookerPing(models.Model):
     class Meta:
         db_table = 'trade_booker_pings'
         ordering = ['at']
+
+
+class OfflineDevice(models.Model):
+    """An office PC set up to work without internet (Trade › Offline Setup).
+    Its code (SKD1, GLT2 …) is part of every invoice / voucher number it makes
+    offline (S26-SKD1-00045), so two PCs — or the Skardu and Gilgit offices —
+    can never make the same number. A PC set up again always gets a new code."""
+    OFFICES = [('SKD', 'Skardu'), ('GLT', 'Gilgit')]
+    code = models.CharField(max_length=10, unique=True)
+    office = models.CharField(max_length=3, choices=OFFICES)
+    name = models.CharField(max_length=80, blank=True, default='')
+    active = models.BooleanField(default=True)
+    registered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    registered_at = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'trade_offline_devices'
+        ordering = ['code']
+
+
+class OfflineEntry(models.Model):
+    """One entry made offline and sent to the server. client_ref makes sending
+    it twice harmless (the second time returns the first result). An entry the
+    server could not save is kept here as a problem for the office to fix."""
+    STATUS = [('done', 'Saved'), ('problem', 'Problem'), ('discarded', 'Discarded')]
+    device = models.ForeignKey(OfflineDevice, on_delete=models.PROTECT, related_name='entries')
+    client_ref = models.CharField(max_length=40, unique=True)
+    kind = models.CharField(max_length=20)                       # sale / receipt
+    numbers = models.JSONField(default=list, blank=True)         # the offline numbers it used
+    seq_max = models.PositiveIntegerField(default=0)             # highest sequence it used (per kind)
+    payload = models.JSONField(default=dict)
+    made_at = models.DateTimeField(null=True, blank=True)        # when it was entered on the PC
+    made_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    status = models.CharField(max_length=10, choices=STATUS, default='done', db_index=True)
+    result = models.JSONField(default=dict, blank=True)
+    notes = models.TextField(blank=True, default='')             # e.g. stock went below zero
+    problem = models.TextField(blank=True, default='')
+    synced_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    done_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'trade_offline_entries'
+        ordering = ['-synced_at']

@@ -4,6 +4,7 @@ import WindowPrintButton from '@/components/trade/WindowPrintButton';
 import TradePermGuard from '@/components/trade/TradePermGuard';
 import FullTextOnHover from '@/components/trade/FullTextOnHover';
 import EnterToNext from '@/components/trade/EnterToNext';
+import OfflineBoot from '@/components/offline/OfflineBoot';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import AuthGuard from '@/components/auth/AuthGuard';
 import AdminSidebar from '@/components/layout/AdminSidebar';
@@ -441,6 +442,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     {/* Print on every window — the window as shown, on one A5 portrait page (the invoice pages have their own Print). */}
                     <FullTextOnHover />
                     <EnterToNext />
+                    {!pathname?.startsWith('/admin/trade/invoice') && !pathname?.startsWith('/admin/trade/offline-invoice') && <OfflineBoot compact />}
                     {!pathname?.startsWith('/admin/trade/invoice') && !pathname?.startsWith('/admin/trade/purchase-invoice') && <WindowPrintButton />}
                     {pathname?.startsWith('/admin/trade/') ? <TradePermGuard path={pathname}>{children}</TradePermGuard> : children}
                 </div>
@@ -605,6 +607,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         <ReadOnlyController />
                         {/* Print on every window (pages with their own Print — invoices, statements — keep theirs). */}
                         {!/\/(invoice|statement)(\/|$)|\/purchases\/print/.test(pathname || '') && <WindowPrintButton />}
+                        <OfflineBoot />
                         {children}
                     </main>
                 </div>

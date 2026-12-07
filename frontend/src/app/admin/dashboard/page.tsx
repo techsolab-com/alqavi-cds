@@ -132,6 +132,7 @@ const MENUS: Menu[] = [
         SEP,
         { label: 'Distribution Setting', href: '/admin/trade/distribution-setting' },
         { label: 'User-Role Permissions', href: '/admin/trade/user-permissions' },
+        { label: 'Offline Setup (work without internet)', href: '/admin/trade/offline' },
     ] },
     { title: 'Reports', items: [
         { label: 'Data Reports', href: '/admin/trade/reports' },
