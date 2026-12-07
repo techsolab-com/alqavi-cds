@@ -14,7 +14,7 @@
  */
 import axios, { AxiosError, type AxiosInstance, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { idbGet, idbSet, idbUpdate } from './db';
-import { answer, buildReceipt, buildSale, NeedsConfirm, type Entry } from './local';
+import { answer, buildPayment, buildPurchase, buildReceipt, buildSale, NeedsConfirm, type Entry } from './local';
 import { emit, getDevice, isOnline, markOffline } from './state';
 
 const MAX_CACHE = 3_000_000;   // characters; bigger answers (big reports) are not kept
@@ -53,19 +53,23 @@ function fail(config: InternalAxiosRequestConfig, status: number, data: any, cod
     const res = { data, status, statusText: 'Offline', headers: {}, config, request: {} } as AxiosResponse;
     throw new AxiosError(data?.detail || 'Offline', code, config, {}, res);
 }
-const OFFLINE_ONLY = 'You are offline. Only Sale Invoice and Receipt Voucher work without internet — this will work when the internet is back.';
+const OFFLINE_ONLY = 'You are offline. Only Sale Invoice, Receipt Voucher, Payment Voucher and Purchase work without internet — this will work when the internet is back.';
 
-function offlineKind(method: string, path: string, body: any): 'sale' | 'receipt' | null {
+type OffKind = 'sale' | 'receipt' | 'payment' | 'purchase';
+function offlineKind(method: string, path: string, body: any): OffKind | null {
     if (method !== 'post') return null;
     if (path === 'v1/sales/orders/trade_split/') return 'sale';
+    if (path === 'v1/sales/trade-purchases/') return 'purchase';
     if (path === 'v1/sales/vouchers/' && (!body.vtype || body.vtype === 'receipt')) return 'receipt';
+    if (path === 'v1/sales/vouchers/' && body.vtype === 'payment') return 'payment';
     return null;
 }
+const BUILD = { sale: buildSale, receipt: buildReceipt, payment: buildPayment, purchase: buildPurchase };
 
-async function queueEntry(config: InternalAxiosRequestConfig, kind: 'sale' | 'receipt', ref: string, body: any) {
+async function queueEntry(config: InternalAxiosRequestConfig, kind: OffKind, ref: string, body: any) {
     let built: { entry: Entry; response: any };
     try {
-        built = kind === 'sale' ? await buildSale(ref, body) : await buildReceipt(ref, body);
+        built = await BUILD[kind](ref, body);
     } catch (e: any) {
         if (e instanceof NeedsConfirm) fail(config, 409, { detail: e.message, confirm: e.code }, 'ERR_BAD_RESPONSE');
         fail(config, 400, { detail: e?.message || 'Could not save offline.' }, 'ERR_BAD_RESPONSE');

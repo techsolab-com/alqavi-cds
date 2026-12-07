@@ -11,7 +11,7 @@
 import { idbGet, idbSet, idbUpdate } from './db';
 
 export type Device = { code: string; office: 'SKD' | 'GLT'; office_name: string; name: string; registered_at?: string };
-export type Kind = 'sale' | 'receipt';
+export type Kind = 'sale' | 'receipt' | 'purchase';   // number series: S…, V… (receipts + payments), P…
 
 const LS_DEVICE = 'alqavi_off_device';
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api').replace(/\/$/, '') + '/';
@@ -35,19 +35,20 @@ export async function forgetDevice() {
 }
 
 /* ── number series ── */
-type Seqs = { code: string; sale: number; receipt: number };
+type Seqs = { code: string; sale: number; receipt: number; purchase: number };
 /** Never go below what the server already has from this PC. */
 export async function bumpSeqs(code: string, seqs: Partial<Record<Kind, number>>) {
     await idbUpdate<Seqs>('kv', 'seq', (old) => {
-        const s: Seqs = old && old.code === code ? { ...old } : { code, sale: 0, receipt: 0 };
+        const s: Seqs = old && old.code === code ? { ...old, purchase: old.purchase || 0 } : { code, sale: 0, receipt: 0, purchase: 0 };
         s.sale = Math.max(s.sale, seqs.sale || 0);
         s.receipt = Math.max(s.receipt, seqs.receipt || 0);
+        s.purchase = Math.max(s.purchase, seqs.purchase || 0);
         return s;
     });
 }
 const yy = (date?: string) => String((date ? new Date(date) : new Date()).getFullYear() % 100).padStart(2, '0');
 export const formatNo = (kind: Kind, code: string, seq: number, date?: string) =>
-    `${kind === 'sale' ? 'S' : 'V'}${yy(date)}-${code}-${String(seq).padStart(5, '0')}`;
+    `${kind === 'sale' ? 'S' : kind === 'purchase' ? 'P' : 'V'}${yy(date)}-${code}-${String(seq).padStart(5, '0')}`;
 
 /** Take `count` new numbers (used — never given out again). */
 export async function takeNumbers(kind: Kind, count: number, date?: string): Promise<string[]> {
@@ -55,8 +56,8 @@ export async function takeNumbers(kind: Kind, count: number, date?: string): Pro
     if (!d) throw new Error('This PC is not set up for offline work.');
     let first = 0;
     await idbUpdate<Seqs>('kv', 'seq', (old) => {
-        const s: Seqs = old && old.code === d.code ? { ...old } : { code: d.code, sale: 0, receipt: 0 };
-        first = s[kind] + 1;
+        const s: Seqs = old && old.code === d.code ? { ...old, purchase: old.purchase || 0 } : { code: d.code, sale: 0, receipt: 0, purchase: 0 };
+        first = (s[kind] || 0) + 1;
         s[kind] += count;
         return s;
     });
@@ -67,7 +68,7 @@ export async function peekNumber(kind: Kind): Promise<string> {
     const d = getDevice();
     if (!d) return '—';
     const s = await idbGet<Seqs>('kv', 'seq');
-    return formatNo(kind, d.code, (s && s.code === d.code ? s[kind] : 0) + 1);
+    return formatNo(kind, d.code, (s && s.code === d.code ? s[kind] || 0 : 0) + 1);
 }
 
 /* ── online / offline ── */

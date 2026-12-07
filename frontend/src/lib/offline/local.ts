@@ -5,13 +5,14 @@
  * Also builds the offline entries (with this PC's own numbers) and the data a
  * printed offline invoice shows.
  */
-import { idbAll, idbGet } from './db';
+import { idbAll, idbGet, idbPrefix } from './db';
 import { getDevice, peekNumber, takeNumbers } from './state';
 
 export type Snapshot = {
     at: string;
     products: any[];
     balances: Record<string, number>;
+    accounts?: Record<string, [number, number]>;   // other accounts: [balance, 1 = supplier]
     customers: Record<string, { account: number; acc_id: string; contact: string; credit_limit: number; name: string; address: string; area: string; phone: string; region: 'SKD' | 'GLT' }>;
     staff: Record<string, { name: string; cell: string }>;
     profile: any;
@@ -19,7 +20,7 @@ export type Snapshot = {
 
 export type Entry = {
     client_ref: string;
-    kind: 'sale' | 'receipt';
+    kind: 'sale' | 'receipt' | 'payment' | 'purchase';
     numbers: string[];
     made_at: string;
     user: string;
@@ -28,6 +29,9 @@ export type Entry = {
     customer?: string;                 // sale: customer id
     owed?: number;                     // sale: what it adds to the customer's balance
     credits?: { account: number; amount: number }[];   // receipt: accounts it credits (cash/cleared only)
+    debits?: { account: number; amount: number }[];    // payment: the account paid to; receipt: the cash / bank it went into
+    owed_to?: { account: number; amount: number };     // purchase: what is left to pay the supplier
+    added?: { product: string; batch: string; units: number; expiry_date: string | null; cost_price: number; selling_price: number; retail_price: number }[];   // purchase: new stock
     stock?: { product: string; batch: string; units: number }[];
     print?: { id: string; invoice_no: string; data: any }[];
     status: 'waiting' | 'blocked';
@@ -63,18 +67,27 @@ async function adjustedProducts(): Promise<any[]> {
     const snap = await getSnapshot();
     if (!snap) return [];
     const byBatch: Record<string, number> = {}, byProd: Record<string, number> = {};
-    for (const e of await unseen()) {
+    const extra: Record<string, any[]> = {};   // stock bought offline: batch offb-<purchase ref>-<line>
+    const pending = await unseen();
+    for (const e of pending) for (const a of e.added || []) {
+        (extra[a.product] = extra[a.product] || []).push({ id: a.batch, expiry_date: a.expiry_date, quantity: a.units, cost_price: a.cost_price, selling_price: a.selling_price, retail_price: a.retail_price });
+    }
+    for (const e of pending) {
         for (const x of e.stock || []) {
             if (x.batch) byBatch[x.batch] = (byBatch[x.batch] || 0) + x.units;
             byProd[x.product] = (byProd[x.product] || 0) + x.units;
         }
     }
-    return snap.products.map((p) => ({
-        ...p,
-        stock: p.stock - (byProd[p.id] || 0),
-        batches: p.batches.map((b: any) => ({ ...b, quantity: b.quantity - (byBatch[b.id] || 0) }))
-            .filter((b: any) => b.quantity > 0),
-    }));
+    return snap.products.map((p) => {
+        const add = extra[p.id] || [];
+        return {
+            ...p,
+            stock: p.stock + add.reduce((a, b) => a + b.quantity, 0) - (byProd[p.id] || 0),
+            batches: [...p.batches, ...add].map((b: any) => ({ ...b, quantity: b.quantity - (byBatch[b.id] || 0) }))
+                .filter((b: any) => b.quantity > 0)
+                .sort((a: any, b: any) => String(a.expiry_date || '9999').localeCompare(String(b.expiry_date || '9999'))),
+        };
+    });
 }
 
 export async function customerBalance(customer: string | number): Promise<number> {
@@ -85,7 +98,23 @@ export async function customerBalance(customer: string | number): Promise<number
     const acc = snap.customers[id]?.account;
     for (const e of await unseen()) {
         if (e.kind === 'sale' && String(e.customer) === id) bal += e.owed || 0;
-        if (e.kind === 'receipt' && acc) for (const c of e.credits || []) if (c.account === acc) bal -= c.amount;
+        if (acc) for (const c of e.credits || []) if (c.account === acc) bal -= c.amount;
+        if (acc) for (const d of e.debits || []) if (d.account === acc) bal += d.amount;
+    }
+    return money(bal);
+}
+
+/** Balance of a non-customer account (supplier, cash, bank …) with this PC's unsent entries; null if unknown. */
+export async function accountBalance(account: string | number): Promise<number | null> {
+    const snap = await getSnapshot();
+    const row = snap?.accounts?.[String(account)];
+    if (!row) return null;
+    const id = Number(account), sup = row[1] === 1;
+    let bal = Number(row[0] || 0);
+    for (const e of await unseen()) {
+        for (const d of e.debits || []) if (d.account === id) bal += sup ? -d.amount : d.amount;
+        for (const c of e.credits || []) if (c.account === id) bal += sup ? c.amount : -c.amount;
+        if (e.owed_to && e.owed_to.account === id) bal += sup ? e.owed_to.amount : -e.owed_to.amount;
     }
     return money(bal);
 }
@@ -106,6 +135,7 @@ export async function answer(path: string, params: Record<string, any>): Promise
 
     if (P === 'v1/sales/orders/next_invoice_no/') return { data: { invoice_no: await peekNumber('sale') } };
     if (P === 'v1/sales/vouchers/next_voucher_no/') return { data: { voucher_no: await peekNumber('receipt') } };
+    if (P === 'v1/sales/trade-purchases/next_no/') return { data: { purchase_no: await peekNumber('purchase') } };
 
     const inv = P.match(/^v1\/sales\/orders\/(off-[^/]+)\/trade_invoice\/$/);
     if (inv) {
@@ -150,6 +180,8 @@ export async function answer(path: string, params: Record<string, any>): Promise
     if (P === 'v1/sales/vouchers/balance/' && params.account) {
         const cid = Object.keys(snap.customers).find((k) => String(snap.customers[k].account) === String(params.account));
         if (cid) return { data: { balance: await customerBalance(cid) } };
+        const b = await accountBalance(params.account);
+        if (b !== null) return { data: { balance: b } };
     }
     return null;
 }
@@ -306,7 +338,99 @@ export async function buildReceipt(ref: string, body: any): Promise<{ entry: Ent
         payload: { body },
         summary: `${no} · ${names.join(', ') || 'Receipt'} · Rs ${fmt0(fromCents(totalC))}${pending ? ' (cheque pending)' : ''}`,
         credits: pending ? [] : lines.map((l) => ({ account: Number(l.account), amount: money(l.amount) })),
+        debits: pending ? [] : [{ account: Number(body.receipt_as), amount: fromCents(totalC) }],
         status: 'waiting',
     };
     return { entry, response: { id: `off-${ref}`, voucher_no: no, total: fromCents(totalC).toFixed(2), chq_status: body.chq_status || '', offline: true } };
+}
+
+/* ── purchase / payment ── */
+
+async function accountName(id: any): Promise<string> {
+    // Any saved copy of the Chart of Account list (a plain list or a page of results).
+    const kept = await idbPrefix<{ data: any }>('cache', 'v1/company/ledger-accounts/').catch(() => []);
+    for (const [, v] of kept) {
+        let d: any = v?.data;
+        if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = null; } }   // kept as the raw answer text
+        const rows: any[] = Array.isArray(d) ? d : Array.isArray(d?.results) ? d.results : [];
+        const a = rows.find((x: any) => String(x.id) === String(id));
+        if (a) return a.name || '';
+    }
+    return '';
+}
+
+/** A Purchase (the body the screen posts to trade-purchases/) as an offline entry. */
+export async function buildPurchase(ref: string, body: any): Promise<{ entry: Entry; response: any }> {
+    const snap = await getSnapshot();
+    if (!snap) throw new Error('This PC has no offline data yet — open Offline Setup and download it while online.');
+    if (!body.supplier) throw new Error('Find the supplier first.');
+    const byId: Record<string, any> = Object.fromEntries(snap.products.map((p) => [p.id, p]));
+    const lines: any[] = body.lines || [];
+    if (!lines.length) throw new Error('Add at least one product.');
+    for (const l of lines) {
+        const p = byId[String(l.product)];
+        if (!p) throw new Error('A product on this purchase is not in the offline data (added after the last download).');
+        const qty = Number(l.qty || 0), bonus = Number(l.bonus || 0), pur = Number(l.pur_rate || 0);
+        if (qty <= 0 && bonus <= 0) throw new Error(`Enter a quantity for ${p.name}.`);
+        if (qty > 0 && pur <= 0) throw new Error(`Enter the purchase rate for ${p.name}.`);
+    }
+    const date = String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    // One purchase per company, in the order the companies first appear (as the server does).
+    const groups: { key: string; name: string; idx: number[] }[] = [];
+    lines.forEach((l, i) => {
+        const p = byId[String(l.product)];
+        const key = p.company_id || '';
+        let g = groups.find((x) => x.key === key);
+        if (!g) { g = { key, name: p.company || '', idx: [] }; groups.push(g); }
+        g.idx.push(i);
+    });
+    const amtsC = groups.map((g) => g.idx.reduce((a, i) => a + cents(Number(lines[i].pur_rate || 0) * Number(lines[i].qty || 0)), 0));
+    const addC = cents(body.freight) + cents(body.fare) + cents(body.goods) + cents(body.tax) - cents(body.extra_disc);
+    const netC = amtsC.reduce((a, b) => a + b, 0) + addC;
+    if (netC < 0) throw new Error('Extra Disc is more than the purchase amount.');
+    if (cents(body.paid) > netC) throw new Error('Paid Cash is more than the Net Amount.');
+    if (cents(body.paid) + cents(body.card) > netC) throw new Error('Paid Cash and Paid by Card are more than the Net Amount.');
+    const addShare = share(addC, amtsC), paidShare = share(cents(body.paid), amtsC), cardShare = share(cents(body.card), amtsC);
+    const numbers = await takeNumbers('purchase', groups.length, date);
+    const purchases = groups.map((g, i) => {
+        const n = amtsC[i] + addShare[i];
+        return { id: `off-${ref}-${i}`, purchase_no: numbers[i], voucher_no: '', company: g.name, net: fromCents(n).toFixed(2),
+            paid: fromCents(Math.min(paidShare[i], n)).toFixed(2), card: fromCents(cardShare[i]).toFixed(2), card_tax: '0.00' };
+    });
+    const added = lines.map((l, i) => {
+        const p = byId[String(l.product)];
+        return { product: p.id, batch: `offb-${ref}-${i}`, units: Number(l.qty || 0) + Number(l.bonus || 0),
+            expiry_date: l.expiry_date ? String(l.expiry_date).slice(0, 10) : null, cost_price: Number(l.pur_rate || 0),
+            selling_price: Number(l.sale_rate || 0) || Number(p.selling_price || 0), retail_price: Number(l.retail_rate || 0) || Number(p.retail_price || 0) };
+    });
+    const sup = await accountName(body.supplier);
+    const entry: Entry = {
+        client_ref: ref, kind: 'purchase', numbers, made_at: new Date().toISOString(), user: userName(),
+        payload: { body, numbers: Object.fromEntries(groups.map((g, i) => [g.key, numbers[i]])) },
+        summary: `${numbers.join(', ')} · ${sup || 'Supplier'} · Rs ${fmt0(fromCents(netC))}`,
+        added, status: 'waiting',
+        owed_to: { account: Number(body.supplier), amount: fromCents(Math.max(0, netC - cents(body.paid) - cents(body.card))) },
+    };
+    return { entry, response: { ...purchases[0], net: fromCents(netC).toFixed(2), bill_ref: groups.length > 1 ? numbers[0] : '', purchases, offline: true } };
+}
+
+/** A Payment Voucher (vtype payment) as an offline entry — numbered from the voucher series, like receipts. */
+export async function buildPayment(ref: string, body: any): Promise<{ entry: Entry; response: any }> {
+    if (!getDevice()) throw new Error('This PC is not set up for offline work.');
+    const amt = money(body.amount);
+    if (!body.pay_to || !body.pay_from) throw new Error('Choose Payment to and Payment from.');
+    if (String(body.pay_to) === String(body.pay_from)) throw new Error('Payment to and Payment from cannot be the same account.');
+    if (amt <= 0) throw new Error('Enter the amount.');
+    const date = body.date || new Date().toISOString().slice(0, 10);
+    const [no] = await takeNumbers('receipt', 1, date);
+    const to = await accountName(body.pay_to);
+    const entry: Entry = {
+        client_ref: ref, kind: 'payment', numbers: [no], made_at: new Date().toISOString(), user: userName(),
+        payload: { body: { ...body, vtype: 'payment' } },
+        summary: `${no} · Paid to ${to || 'account'} · Rs ${fmt0(amt)}`,
+        debits: [{ account: Number(body.pay_to), amount: amt }],
+        credits: [{ account: Number(body.pay_from), amount: amt }],
+        status: 'waiting',
+    };
+    return { entry, response: { id: `off-${ref}`, voucher_no: no, total: amt.toFixed(2), offline: true } };
 }

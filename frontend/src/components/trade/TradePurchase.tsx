@@ -273,8 +273,11 @@ export default function TradePurchase() {
                     toast.success(parts.length > 1
                         ? `Saved as ${parts.length} purchases, one per company: ${parts.map((x) => `${x.purchase_no} (${x.company || 'No company'})`).join(', ')}.`
                         : `Purchase ${data.purchase_no} saved${data.voucher_no ? ` — Voucher ${data.voucher_no}` : ''}.`, { duration: parts.length > 1 ? 8000 : 4000 });
-                    setLastId(data.id);
-                    if (print) {
+                    const offlineSaved = String(data.id || '').startsWith('off-');
+                    if (offlineSaved) toast('Saved on this PC (no internet). It is sent by itself when the internet is back — print it after that from View.', { duration: 8000, icon: '📴' });
+                    setLastId(offlineSaved ? null : data.id);
+                    if (print && offlineSaved) win?.close();
+                    if (print && !offlineSaved) {
                         const url = `/admin/trade/purchase-invoice/${data.id}?print=1${prices ? '' : '&prices=0'}`;
                         if (win && !win.closed) win.location.href = url; else openPopup(url);
                     }

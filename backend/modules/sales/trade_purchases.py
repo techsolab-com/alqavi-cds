@@ -37,6 +37,9 @@ def _d(v):
 
 
 def next_purchase_no(date=None, letter='P'):
+    from .offline_ctx import current
+    if letter == 'P' and current() is not None and current().purchase_numbers is not None:
+        return current().take_purchase_no()      # an offline purchase: the number made on the PC
     yy = (date or datetime.date.today()).strftime('%y')
     prefix = f'{letter}{yy}'
     last = PurchaseOrder.objects.filter(purchase_number__startswith=prefix).aggregate(m=Max('purchase_number'))['m']
@@ -109,6 +112,10 @@ class TradePurchaseViewSet(viewsets.ViewSet):
         return Response([_line_row(it, it.purchase_order, _supplier_name(it.purchase_order)) for it in items])
 
     def create(self, request):
+        from .offline import remembered
+        return remembered(request, 'purchase', lambda: self._create(request))
+
+    def _create(self, request):
         """Saved as one purchase per company (bill-wide amounts shared out by amount).
         Body: {supplier (ledger account id), date?, bill_no?, extra_disc?, freight?,
         fare?, goods?, tax?, paid?, card? (paid by card), card_acc?, card_tax_pct?,
@@ -198,6 +205,9 @@ class TradePurchaseViewSet(viewsets.ViewSet):
                 g_card = min(x['card'], max(g_net - g_paid, Z))
                 g_tax = (g_card * card_pct / 100).quantize(Decimal('0.01')) if g_card > 0 else Z
                 settled = g_paid + g_card
+                from .offline_ctx import current as _offline
+                if _offline() is not None:
+                    _offline().company = co.pk if co else None
                 po = PurchaseOrder.objects.create(
                     purchase_number=next_purchase_no(pdate), supplier_id=sup_acc.supplier_id, reference_number=bill_no,
                     warehouse_id=g[0][0].warehouse_id, tenant_id=tid, created_by=request.user,
@@ -220,8 +230,10 @@ class TradePurchaseViewSet(viewsets.ViewSet):
                         items_per_carton=carton or stock.items_per_carton or 1, quantity=qty, bonus_quantity=bonus,
                         price=pur, selling_price=sale, retail_rate=retail, expiry_date=exp)
                     units = qty + bonus
-                    ProductBatch.objects.create(product=p, expiry_date=exp, quantity=units, cost_price=pur,
-                                                selling_price=sale or p.selling_price or 0, retail_price=retail or p.original_price or 0)
+                    nb = ProductBatch.objects.create(product=p, expiry_date=exp, quantity=units, cost_price=pur,
+                                                     selling_price=sale or p.selling_price or 0, retail_price=retail or p.original_price or 0)
+                    if _offline() is not None:
+                        _offline().batches.append((str(p.pk), str(exp or ''), units, str(nb.pk)))
                     Stock.objects.filter(pk=stock.pk).update(total_quantity=(stock.total_quantity or 0) + units,
                                                              price_per_item=pur or stock.price_per_item)
                     stock.refresh_from_db()

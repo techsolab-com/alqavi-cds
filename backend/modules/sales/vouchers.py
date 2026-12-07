@@ -191,7 +191,8 @@ class VoucherViewSet(viewsets.ViewSet):
 
     def create(self, request):
         if request.data.get('vtype') == 'payment':
-            return self._create_payment(request)
+            from .offline import remembered
+            return remembered(request, 'payment', lambda: self._create_payment(request))
         if request.data.get('vtype') == 'expense':
             return self._create_expense(request)
         from .offline import remembered

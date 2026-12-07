@@ -33,8 +33,11 @@ from .offline_ctx import offline
 from .trade_perms import allowed
 
 OFFICE_NAMES = dict(OfflineDevice.OFFICES)
-KIND_PERM = {'sale': 'sale.save', 'receipt': 'receipt_voucher.save'}
-NO_RX = {'sale': r'^S(\d\d)-{code}-(\d{{5}})$', 'receipt': r'^V(\d\d)-{code}-(\d{{5}})$'}
+KIND_PERM = {'sale': 'sale.save', 'receipt': 'receipt_voucher.save', 'payment': 'payment_voucher.save', 'purchase': 'purchase.save'}
+NO_RX = {'sale': r'^S(\d\d)-{code}-(\d{{5}})$', 'receipt': r'^V(\d\d)-{code}-(\d{{5}})$',
+         'payment': r'^V(\d\d)-{code}-(\d{{5}})$', 'purchase': r'^P(\d\d)-{code}-(\d{{5}})$'}
+# Number series of a PC: receipts and payments share the voucher series (V…), as online.
+SERIES = {'sale': ['sale'], 'receipt': ['receipt', 'payment'], 'purchase': ['purchase']}
 
 
 def _tenant(user):
@@ -54,8 +57,8 @@ def _dev_out(d, with_counts=False):
 def _last_seqs(device):
     """Highest sequence each series of this PC has used, from what reached the server."""
     out = {}
-    for kind in ('sale', 'receipt'):
-        out[kind] = device.entries.filter(kind=kind).aggregate(m=Max('seq_max'))['m'] or 0
+    for series, kinds in SERIES.items():
+        out[series] = device.entries.filter(kind__in=kinds).aggregate(m=Max('seq_max'))['m'] or 0
     return out
 
 
@@ -83,7 +86,7 @@ def register(request):
             n += 1
         d = OfflineDevice.objects.create(code=f'{office}{n}', office=office, name=name, registered_by=request.user,
                                          last_seen=timezone.now(), tenant_id=_tenant(request.user))
-    return Response(dict(_dev_out(d), seqs={'sale': 0, 'receipt': 0}), status=201)
+    return Response(dict(_dev_out(d), seqs={'sale': 0, 'receipt': 0, 'purchase': 0}), status=201)
 
 
 def _device(request, code):
@@ -177,12 +180,17 @@ def snapshot(request):
             'address': (c.address or '').strip(), 'area': c.area.name if c.area_id else '', 'phone': c.phone or '',
             'region': 'SKD' if skd else 'GLT',
         }
+    # Every other account (suppliers, cash, bank, expenses …): its balance as the
+    # vouchers show it — [balance, 1 if supplier (positive = we owe them)].
+    from .vouchers import account_balance
+    accounts = {str(a.id): [float(account_balance(a, user)), 1 if a.supplier_id else 0]
+                for a in scope_to_tenant(user, LedgerAccount.objects.filter(customer__isnull=True), 'tenant')}
     from .models import SalesStaff
     from .views import OrderViewSet
     staff = {str(x.id): {'name': x.name, 'cell': getattr(x, 'cell', '') or ''}
              for x in scope_to_tenant(user, SalesStaff.objects.all(), 'tenant')}
     profile = OrderViewSet._invoice_profile(tenant_id_for(user) or user.pk).as_dict()
-    return Response({'at': timezone.now(), 'products': products, 'balances': balances, 'customers': customers,
+    return Response({'at': timezone.now(), 'products': products, 'balances': balances, 'accounts': accounts, 'customers': customers,
                      'staff': staff, 'profile': profile})
 
 
@@ -227,8 +235,8 @@ def _check_numbers(device, kind, numbers):
 
 def _replay_sale(user, p, ctx_numbers):
     """p = {bill: <trade_split body>, numbers: {company_id: no}, card: {receiver_card, date, staff}, made_at}"""
-    from .models import Order
     bill = dict(p.get('bill') or {})
+    bill['items'] = [dict(i, batch_id=_offline_batch(i.get('batch_id'))) for i in (bill.get('items') or [])]
     bill['allow_below_cost'] = True     # the user was warned on the PC; the bill is already given
     bill['allow_over_limit'] = True
     with offline(sale_numbers=ctx_numbers) as ctx:
@@ -257,10 +265,54 @@ def _replay_sale(user, p, ctx_numbers):
             'invoices': [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in inv.items()} for inv in invs]}, notes
 
 
+def _offline_batch(bid):
+    """A batch bought on an offline PC is called offb-<purchase ref>-<line>; once that
+    purchase is saved it is the real batch it created."""
+    bid = str(bid or '')
+    m = re.match(r'^offb-(.+)-(\d+)$', bid)
+    if not m:
+        return bid or None
+    e = OfflineEntry.objects.filter(client_ref=m.group(1), status='done').first()
+    real = ((e.result or {}).get('batch_map') or {}).get(m.group(2)) if e else None
+    if not real:
+        raise _Fail('Sold from stock bought offline, but that purchase is not saved yet — save (or retry) the purchase first, then retry this.')
+    return real
+
+
 def _replay_receipt(user, p, number):
+    """Receipt or payment voucher (the body says which: vtype)."""
     with offline(voucher_no=number):
         out = _call(user, 'POST', '/api/v1/sales/vouchers/', dict(p.get('body') or {}))
     return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in out.items()}, []
+
+
+def _replay_purchase(user, p):
+    """p = {body: <trade-purchases body>, numbers: {company_id: no}}"""
+    body = dict(p.get('body') or {})
+    with offline(purchase_numbers=p.get('numbers') or {}) as ctx:
+        out = _call(user, 'POST', '/api/v1/sales/trade-purchases/', body)
+        made = list(ctx.batches)
+    # Which batch each line of the bill became (so sales made offline from it can find it).
+    batch_map, used = {}, set()
+    for i, ln in enumerate(body.get('lines') or []):
+        units = int(_dec(ln.get('qty')) + _dec(ln.get('bonus')))
+        exp = str(ln.get('expiry_date') or '')[:10]
+        for k, (pid, e, u, bid) in enumerate(made):
+            if k not in used and pid == str(ln.get('product')) and e[:10] == exp and u == units:
+                used.add(k)
+                batch_map[str(i)] = bid
+                break
+    res = {k: (str(v) if isinstance(v, Decimal) else v) for k, v in out.items() if k != 'purchases'}
+    res['purchases'] = [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in x.items()} for x in (out.get('purchases') or [])]
+    res['batch_map'] = batch_map
+    return res, []
+
+
+def _dec(v):
+    try:
+        return Decimal(str(v if v not in (None, '') else 0))
+    except Exception:
+        return Decimal('0')
 
 
 def _save(entry, user):
@@ -270,6 +322,8 @@ def _save(entry, user):
         with transaction.atomic():
             if entry.kind == 'sale':
                 result, notes = _replay_sale(user, p, p.get('numbers') or {})
+            elif entry.kind == 'purchase':
+                result, notes = _replay_purchase(user, p)
             else:
                 result, notes = _replay_receipt(user, p, (entry.numbers or [None])[0])
     except _Fail as e:
@@ -328,8 +382,12 @@ def sync(request):
                              made_at=made_at, made_by=request.user, tenant_id=device.tenant_id)
         try:
             entry.seq_max = _check_numbers(device, kind, numbers)
-            if kind == 'sale' and sorted((payload.get('numbers') or {}).values()) != sorted(numbers):
+            if kind in ('sale', 'purchase') and sorted((payload.get('numbers') or {}).values()) != sorted(numbers):
                 raise _Fail('The bill\'s numbers do not match.')
+            if kind in ('receipt', 'payment'):
+                vt = str((payload.get('body') or {}).get('vtype') or 'receipt')
+                if vt != kind:
+                    raise _Fail('The voucher type does not match.')
         except _Fail as e:
             entry.status, entry.problem = 'problem', e.msg
             entry.save()
@@ -407,9 +465,10 @@ def remembered(request, kind, save):
         if 200 <= resp.status_code < 300:
             data = resp.data
             result = {k: (str(v) if isinstance(v, Decimal) else v) for k, v in data.items()} if isinstance(data, dict) else {}
-            if kind == 'sale':
-                result['invoices'] = [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in i.items()}
-                                      for i in (data.get('invoices') or [])]
+            if kind in ('sale', 'purchase'):
+                key = 'invoices' if kind == 'sale' else 'purchases'
+                result[key] = [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in i.items()}
+                                      for i in (data.get(key) or [])]
             OfflineEntry.objects.create(device=device, client_ref=ref, kind=kind, numbers=[], payload={'online': True},
                                         made_at=timezone.now(), made_by=request.user, status='done', result=result,
                                         done_by=request.user, tenant_id=device.tenant_id)

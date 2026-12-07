@@ -64,7 +64,7 @@ export default function OfflineBoot({ compact = false }: { compact?: boolean }) 
     return (
         <button type="button"
             onClick={() => { if (online && waiting) syncNow(); else window.open('/admin/trade/offline', 'trade:offline', 'popup=yes,width=1180,height=820'); }}
-            title={`This PC: ${dev.code} (${dev.office_name}). ${online ? 'Connected to the server.' : 'No internet — Sale Invoice and Receipt Voucher are saved on this PC and sent automatically when the internet is back.'}`}
+            title={`This PC: ${dev.code} (${dev.office_name}). ${online ? 'Connected to the server.' : 'No internet — Sale Invoice, Receipt, Payment Voucher and Purchase are saved on this PC and sent automatically when the internet is back.'}`}
             className={`no-print fixed bottom-2 left-2 z-[9999] flex items-center gap-1.5 rounded-full border px-3 ${compact ? 'py-0.5 text-[11px]' : 'py-1 text-[12px]'} font-bold shadow-lg ${color}`}>
             {!online ? <CloudOff size={14} /> : sync.running ? <Loader2 size={14} className="animate-spin" /> : blocked || problems ? <AlertTriangle size={14} /> : <Cloud size={14} />}
             <span>{dev.code}</span><span className="opacity-60">|</span><span>{text}</span>

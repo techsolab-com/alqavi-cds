@@ -23,7 +23,9 @@ import { registerOfflineWorker } from './OfflineBoot';
 // Pictures printed on the invoice — saved so an offline print looks the same.
 const FILES = ['/brand/easypaisa.png', '/brand/aqt-monogram.png', '/brand/aqt-name-ur.png', '/brand/inv-shops-banner.png',
     '/brand/inv-terms-skd.png', '/brand/inv-terms-glt.png', '/brand/aqt-monogram-black.png', '/brand/aqt-name-ur-black.png', '/logo.png'];
+const KIND: Record<string, string> = { sale: 'Sale', receipt: 'Receipt', payment: 'Payment', purchase: 'Purchase' };
 const PAGES = ['/login', '/admin/dashboard', '/admin/trade/sale-invoice', '/admin/trade/receipt-voucher',
+    '/admin/trade/payment-voucher', '/admin/trade/purchase',
     '/admin/trade/offline', '/admin/trade/offline-invoice'];
 const fmtDT = (s?: string | null) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 const ago = (s?: string | null) => {
@@ -41,7 +43,7 @@ export default function TradeOffline() {
     const [sent, setSent] = useState<Entry[]>([]);
     const [snapAt, setSnapAt] = useState<string | null>(null);
     const [counts, setCounts] = useState({ products: 0, customers: 0 });
-    const [nextNos, setNextNos] = useState({ sale: '—', receipt: '—' });
+    const [nextNos, setNextNos] = useState({ sale: '—', receipt: '—', purchase: '—' });
     const [busy, setBusy] = useState('');
     const [ask, setAsk] = useState<null | { msg: string; yes: () => void }>(null);
     const [office, setOffice] = useState<'SKD' | 'GLT' | ''>('');
@@ -59,7 +61,7 @@ export default function TradeOffline() {
         const snap = await idbGet<Snapshot>('kv', 'snapshot');
         setSnapAt(snap?.at || null);
         setCounts({ products: snap?.products?.length || 0, customers: Object.keys(snap?.customers || {}).length });
-        setNextNos({ sale: await peekNumber('sale'), receipt: await peekNumber('receipt') });
+        setNextNos({ sale: await peekNumber('sale'), receipt: await peekNumber('receipt'), purchase: await peekNumber('purchase') });
     }, []);
 
     useEffect(() => {
@@ -95,7 +97,7 @@ export default function TradeOffline() {
             });
         }
         // Open the two offline screens once, hidden, so every file they need is saved too.
-        for (const p of ['/admin/trade/sale-invoice', '/admin/trade/receipt-voucher', '/admin/trade/offline-invoice?id=none']) {
+        for (const p of ['/admin/trade/sale-invoice', '/admin/trade/receipt-voucher', '/admin/trade/payment-voucher', '/admin/trade/purchase', '/admin/trade/offline-invoice?id=none']) {
             setBusy(`Preparing ${p.split('/').pop()?.split('?')[0]} for offline…`);
             await new Promise<void>((resolve) => {
                 const f = document.createElement('iframe');
@@ -225,7 +227,7 @@ export default function TradeOffline() {
                     <div className={box}>
                         <div className="text-[15px] font-bold text-[#1b1f4b]">Set up this PC to work without internet</div>
                         <p className="mt-1 text-[13px] text-slate-700">
-                            When the light or the internet goes, <b>Sale Invoice</b> and <b>Receipt Voucher</b> keep working on this PC. Bills get this PC&apos;s own numbers
+                            When the light or the internet goes, <b>Sale Invoice</b>, <b>Receipt Voucher</b>, <b>Payment Voucher</b> and <b>Purchase</b> keep working on this PC. Bills get this PC&apos;s own numbers
                             (like <b>S26-SKD1-00001</b>) so they can never clash with the other office or another PC. When the internet comes back, everything is sent by itself — once, never twice.
                         </p>
                         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -262,7 +264,8 @@ export default function TradeOffline() {
                                 <div className="space-y-1.5 text-[13.5px]">
                                     <div className="text-[15px] font-bold text-[#1b1f4b]">This PC: <span className="text-[#1f2bd6]">{dev.code}</span> · {dev.office_name}{dev.name ? ` · ${dev.name}` : ''}</div>
                                     <div>Next offline sale invoice: <b>{nextNos.sale}</b></div>
-                                    <div>Next offline receipt: <b>{nextNos.receipt}</b></div>
+                                    <div>Next offline receipt / payment voucher: <b>{nextNos.receipt}</b></div>
+                                    <div>Next offline purchase: <b>{nextNos.purchase}</b></div>
                                     <div>Offline data downloaded: <b>{ago(snapAt)}</b> <span className="text-slate-500">({fmtDT(snapAt)} · {counts.products} products · {counts.customers} customers)</span></div>
                                     <div>Waiting to send: <b>{queue.length}</b>{blocked.length ? <span className="ml-2 font-bold text-[#b3261e]">{blocked.length} refused — see Waiting</span> : null}</div>
                                     <div>Last sending: <b>{sync.last ? ago(new Date(sync.last).toISOString()) : '—'}</b>{sync.message ? ` · ${sync.message}` : ''}</div>
@@ -294,7 +297,7 @@ export default function TradeOffline() {
                                         <tbody>{queue.map((e) => (
                                             <tr key={e.client_ref}>
                                                 <td className={`${td} font-bold`}>{e.numbers.join(', ')}</td>
-                                                <td className={td}>{e.kind === 'sale' ? 'Sale' : 'Receipt'} · {e.summary.split(' · ').slice(1).join(' · ')}</td>
+                                                <td className={td}>{KIND[e.kind] || e.kind} · {e.summary.split(' · ').slice(1).join(' · ')}</td>
                                                 <td className={td}>{fmtDT(e.made_at)}</td>
                                                 <td className={td}>{e.user}</td>
                                                 <td className={td}>{e.status === 'blocked' ? <span className="font-bold text-[#b3261e]">Refused: {e.error}</span> : 'Waiting for internet'}</td>
@@ -316,12 +319,13 @@ export default function TradeOffline() {
                                         <thead><tr><th className={th}>Number(s)</th><th className={th}>Bill</th><th className={th}>Made</th><th className={th}>Sent</th><th className={th}>Server</th><th className={th}></th></tr></thead>
                                         <tbody>{sent.map((e) => {
                                             const s = e.server || { status: '' };
-                                            const saved: string[] = (s.result?.invoices || []).map((x: any) => x.tracking_id).concat(s.result?.voucher_no ? [s.result.voucher_no] : []);
+                                            const saved: string[] = e.kind === 'purchase' ? (s.result?.purchases || []).map((x: any) => x.purchase_no)
+                                                : (s.result?.invoices || []).map((x: any) => x.tracking_id).concat(s.result?.voucher_no ? [s.result.voucher_no] : []);
                                             const differs = saved.length && saved.join(',') !== e.numbers.join(',');
                                             return (
                                                 <tr key={e.client_ref}>
                                                     <td className={`${td} font-bold`}>{e.numbers.join(', ')}</td>
-                                                    <td className={td}>{e.kind === 'sale' ? 'Sale' : 'Receipt'} · {e.summary.split(' · ').slice(1).join(' · ')}</td>
+                                                    <td className={td}>{KIND[e.kind] || e.kind} · {e.summary.split(' · ').slice(1).join(' · ')}</td>
                                                     <td className={td}>{fmtDT(e.made_at)}</td>
                                                     <td className={td}>{fmtDT(e.sent_at)}</td>
                                                     <td className={td}>
@@ -349,7 +353,7 @@ export default function TradeOffline() {
                                             <thead><tr><th className={th}>Number(s)</th><th className={th}>PC</th><th className={th}>Made</th><th className={th}>By</th><th className={th}>Problem</th><th className={th}></th></tr></thead>
                                             <tbody>{problems.map((r) => (
                                                 <tr key={r.id}>
-                                                    <td className={`${td} font-bold`}>{r.numbers.join(', ')}<div className="font-normal text-slate-500">{r.kind === 'sale' ? 'Sale' : 'Receipt'}</div></td>
+                                                    <td className={`${td} font-bold`}>{r.numbers.join(', ')}<div className="font-normal text-slate-500">{KIND[r.kind] || r.kind}</div></td>
                                                     <td className={td}>{r.device} · {r.office}</td>
                                                     <td className={td}>{fmtDT(r.made_at)}</td>
                                                     <td className={td}>{r.made_by}</td>

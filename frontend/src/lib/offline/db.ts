@@ -66,6 +66,15 @@ export async function idbAll<T = any>(store: Store): Promise<T[]> {
     return wrap(db.transaction(store, 'readonly').objectStore(store).getAll()) as Promise<T[]>;
 }
 
+/** Every [key, value] whose key starts with `prefix`. */
+export async function idbPrefix<T = any>(store: Store, prefix: string): Promise<[string, T][]> {
+    const db = await open();
+    const os = db.transaction(store, 'readonly').objectStore(store);
+    const range = IDBKeyRange.bound(prefix, prefix + '￿');
+    const [keys, vals] = await Promise.all([wrap(os.getAllKeys(range)), wrap(os.getAll(range))]) as [IDBValidKey[], T[]];
+    return keys.map((k, i) => [String(k), vals[i]]);
+}
+
 /** Read-modify-write of one key in a single transaction (no lost updates between windows). */
 export async function idbUpdate<T = any>(store: Store, key: string, fn: (old: T | undefined) => T): Promise<T> {
     const db = await open();
