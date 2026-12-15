@@ -18,6 +18,7 @@ import {
     Modal, ConfirmBox, ReadBox, LABEL, FIELD, EDIT, ACTION_BTN, COA_SELECT, closeTradeWindow,
 } from '@/components/trade/TradeSaleInvoice';
 import { FindAccountWindow, isCashBank, type Acc } from '@/components/trade/TradeReceiptVoucher';
+import PartyInfo from '@/components/trade/PartyInfo';
 
 const num = (v: any) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const fmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -181,6 +182,13 @@ export default function TradePaymentVoucher() {
                         <div className={BAL}>{frAcc ? (frBal === null ? '…' : fmt(frBal)) : ''}</div>
                     </div>
                 </fieldset>
+
+                {toAcc && (toAcc.customer || toAcc.supplier) && (
+                    <div className="mt-3 max-w-[720px] overflow-hidden rounded-lg border border-[#9da1d8]">
+                        <div className="bg-[#ececfd] px-3 py-1 text-[13px] font-bold text-slate-700">{toAcc.name} — history</div>
+                        <PartyInfo accountId={toAcc.id} payLabel={toAcc.supplier ? 'Last Payment' : 'Last Recovery'} />
+                    </div>
+                )}
 
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
                     {missing.length > 0 && <span className="mr-auto text-[12.5px] text-slate-500">To save, add {missing.join(', ')}.</span>}

@@ -30,19 +30,10 @@ def _d(v):
         return Z
 
 
-def customer_dues(user, customer_ids=None, upto=None, staff=None):
-    """{customer_id: {'acc', 'balance', 'bills': [{id, no, date, due, net, owed, late_days, staff}] (oldest first)}}
-    for customers with something owed. `staff`: only that saleman's bills."""
-    from modules.company.models import LedgerAccount
+def _balances(user, accs, upto):
+    """({customer id: balance}, {customer id: [(day, order, net)]}) from the ledger, the sales and the returns."""
     from .models import Order, TradeSaleReturn, Voucher, VoucherLine
     from .trade_reports import _odate, _vline_date
-    upto = upto or datetime.date.today()
-    accs = scope_to_tenant(user, LedgerAccount.objects.filter(customer__isnull=False), 'tenant').select_related('area')
-    if customer_ids is not None:
-        accs = accs.filter(customer_id__in=list(customer_ids))
-    accs = {a.customer_id: a for a in accs}
-    if not accs:
-        return {}
     bal = defaultdict(lambda: Z)
     by_pk = {a.pk: cid for cid, a in accs.items()}
     lines = (scope_to_tenant(user, VoucherLine.objects.filter(account_id__in=list(by_pk)), 'voucher__tenant')
@@ -71,6 +62,32 @@ def customer_dues(user, customer_ids=None, upto=None, staff=None):
     for r in scope_to_tenant(user, TradeSaleReturn.objects.filter(customer_id__in=list(accs), return_date__lte=upto), 'tenant') \
             .exclude(return_no__in=booked).only('customer_id', 'net_amount', 'less_amount', 'cash_returned'):
         bal[r.customer_id] += _d(r.cash_returned) - (_d(r.net_amount) - _d(r.less_amount))
+    return bal, bills
+
+
+def customer_balance(user, customer_id, upto=None):
+    """What a customer owes — the same figure as the sale invoice and the reports."""
+    from modules.company.models import LedgerAccount
+    accs = {a.customer_id: a for a in scope_to_tenant(user, LedgerAccount.objects.filter(customer_id=customer_id), 'tenant')}
+    if not accs:
+        return Z
+    return _balances(user, accs, upto or datetime.date.today())[0].get(customer_id, Z)
+
+
+def customer_dues(user, customer_ids=None, upto=None, staff=None):
+    """{customer_id: {'acc', 'balance', 'bills': [{id, no, date, due, net, owed, late_days, staff}] (oldest first)}}
+    for customers with something owed. `staff`: only that saleman's bills."""
+    from modules.company.models import LedgerAccount
+    from .models import Order, TradeSaleReturn, Voucher, VoucherLine
+    from .trade_reports import _odate, _vline_date
+    upto = upto or datetime.date.today()
+    accs = scope_to_tenant(user, LedgerAccount.objects.filter(customer__isnull=False), 'tenant').select_related('area')
+    if customer_ids is not None:
+        accs = accs.filter(customer_id__in=list(customer_ids))
+    accs = {a.customer_id: a for a in accs}
+    if not accs:
+        return {}
+    bal, bills = _balances(user, accs, upto)
     out = {}
     for cid, a in accs.items():
         b = bal.get(cid, Z)

@@ -46,16 +46,10 @@ def account_balance(acc, user):
     """Balance shown beside an account: a customer's dues (as on the sale
     invoice); any other account, debits less credits of its voucher lines."""
     if acc.customer_id:
-        from .trade_returns import customer_return_credit
-        total = Z
-        # Only Trade sale invoices (S…): a shop order waiting in Online Orders is not a sale yet.
-        orders = scope_to_tenant(user, Order.objects.filter(customer_id=acc.customer_id, tracking_id__startswith='S')
-                                 .exclude(status__in=['CANCELLED', 'REJECTED']), 'tenant')
-        for o in orders.only('total_amount', 'amount_paid'):
-            rem = _d(o.total_amount) - _d(o.amount_paid)
-            if rem > 0:
-                total += rem
-        return total - customer_return_credit(acc.customer_id, user) - customer_voucher_credit(acc.customer_id, user)
+        # The same figure as the sale invoice and the reports: the whole ledger (legacy history
+        # included), the sales and the returns made here.
+        from .trade_dues import customer_balance
+        return customer_balance(user, acc.customer_id)
     if acc.supplier_id:
         # What we still owe the supplier on their purchases (positive = payable).
         from .models import PurchaseOrder
@@ -74,6 +68,50 @@ def account_balance(acc, user):
         return owed - extra
     agg = VoucherLine.objects.filter(account=acc).exclude(voucher__chq_status='pending').aggregate(d=Sum('debit'), c=Sum('credit'))
     return (agg['d'] or Z) - (agg['c'] or Z)
+
+
+
+_VT_LABEL = {'receipt': 'Recovery', 'payment': 'Payment', 'expense': 'Expense', 'general': 'Journal', 'card_payment': 'Card',
+             'opening_receivables': 'Opening', 'opening_liabilities': 'Opening', 'withdrawal': 'Withdrawal', 'deposit': 'Deposit'}
+
+
+def party_snapshot(acc, user, n=8):
+    """What the voucher windows show beside a customer / supplier: the last bill, the
+    last recovery (customer) or payment (supplier), and the latest few entries."""
+    from .models import Order, PurchaseOrder, TradeSaleReturn
+    from .trade_reports import _odate
+    tx = []
+    if acc.customer_id:
+        for o in scope_to_tenant(user, Order.objects.filter(customer_id=acc.customer_id, tracking_id__startswith='S')
+                                 .exclude(status__in=['CANCELLED', 'REJECTED']), 'tenant') \
+                .only('tracking_id', 'total_amount', 'sale_date', 'created_at').order_by('-sale_date', '-created_at')[:n]:
+            tx.append({'date': _odate(o), 'kind': 'Sale', 'no': o.tracking_id, 'amount': _d(o.total_amount), 'side': 'dr'})
+        for r in scope_to_tenant(user, TradeSaleReturn.objects.filter(customer_id=acc.customer_id), 'tenant') \
+                .only('return_no', 'return_date', 'net_amount', 'less_amount').order_by('-return_date', '-id')[:n]:
+            tx.append({'date': r.return_date, 'kind': 'Return', 'no': r.return_no, 'amount': _d(r.net_amount) - _d(r.less_amount), 'side': 'cr'})
+        skip = ('sale', 'sale_return')
+    elif acc.supplier_id:
+        for po in scope_to_tenant(user, PurchaseOrder.objects.filter(supplier_id=acc.supplier_id, status__in=['RECEIVED', 'RETURNED']), 'tenant') \
+                .only('purchase_number', 'order_date', 'total_amount', 'status').order_by('-order_date')[:n]:
+            ret = po.status == 'RETURNED'
+            tx.append({'date': po.order_date.date() if hasattr(po.order_date, 'date') else po.order_date, 'kind': 'Pur. Return' if ret else 'Purchase',
+                       'no': po.purchase_number, 'amount': _d(po.total_amount), 'side': 'dr' if ret else 'cr'})
+        skip = ('purchase', 'purchase_return')
+    else:
+        skip = ()
+    for l in VoucherLine.objects.filter(account=acc).exclude(voucher__vtype__in=skip).select_related('voucher') \
+            .order_by('-voucher__date', '-voucher_id')[:n]:
+        v = l.voucher
+        dr = _d(l.debit) > 0
+        tx.append({'date': v.date, 'kind': _VT_LABEL.get(v.vtype, v.vtype.replace('_', ' ').title()) + (' (chq pending)' if v.chq_status == 'pending' else ''),
+                   'no': v.voucher_no, 'amount': _d(l.debit) if dr else _d(l.credit), 'side': 'dr' if dr else 'cr'})
+    tx.sort(key=lambda t: (t['date'] or datetime.date.min, t['no']), reverse=True)
+    bill_kind, pay_kind = ('Sale', 'Recovery') if acc.customer_id else ('Purchase', 'Payment')
+    last_bill = next((t for t in tx if t['kind'] == bill_kind), None)
+    last_pay = next((t for t in tx if t['kind'] == pay_kind), None)
+    out = lambda t: t and {'date': t['date'].isoformat() if t['date'] else None, 'kind': t['kind'], 'no': t['no'], 'amount': f"{t['amount']:.2f}", 'side': t['side']}
+    return {'balance': f'{account_balance(acc, user):.2f}', 'credit_limit': f'{acc.credit_limit:.2f}' if acc.credit_limit else None,
+            'last_bill': out(last_bill), 'last_payment': out(last_pay), 'recent': [out(t) for t in tx[:n]]}
 
 
 def voucher_company(user, pk):
@@ -188,6 +226,16 @@ class VoucherViewSet(viewsets.ViewSet):
         if not acc:
             return Response({'detail': 'Account not found.'}, status=status.HTTP_404_NOT_FOUND)
         return Response({'balance': account_balance(acc, request.user)})
+
+    @action(detail=False, methods=['get'])
+    def party(self, request):
+        """Last bill / last recovery or payment / latest entries of an account (voucher side panel)."""
+        from modules.company.models import LedgerAccount
+        acc = scope_to_tenant(request.user, LedgerAccount.objects.all(), 'tenant') \
+            .filter(pk=request.query_params.get('account')).first()
+        if not acc:
+            return Response({'detail': 'Account not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(party_snapshot(acc, request.user))
 
     def create(self, request):
         if request.data.get('vtype') == 'payment':

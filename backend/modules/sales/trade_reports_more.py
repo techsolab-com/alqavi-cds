@@ -904,3 +904,78 @@ def r_saleman_customer_outstanding(ctx):
     tot = ['Total', f"{sum(1 for r in rows if r['t'] is None)} shops", '', '', '', _f(sum((v[1] for v in agg.values()), Z))]
     return _out('Saleman-wise Customer Outstanding', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Area', 'l'), ('Bills', 'r'), ('Oldest Bill', 'l'), ('Owed', 'r')],
                 rows, tot, subtitle=f'On {_dmy(_upto(ctx))}, by the saleman of each bill')
+
+
+def _last_bills_and_recoveries(ctx, customer_ids, upto):
+    """{customer id: (no, date, amount)} of the last sale bill, and {account pk: (date, amount)} of the last recovery."""
+    from .models import Order, VoucherLine
+    bills = {}
+    for o in (ctx.scope(Order.objects.filter(customer_id__in=list(customer_ids), tracking_id__startswith='S'))
+              .exclude(status__in=['CANCELLED', 'REJECTED']).only('customer_id', 'tracking_id', 'total_amount', 'sale_date', 'created_at')):
+        d = _odate(o)
+        if d <= upto and (o.customer_id not in bills or (d, o.tracking_id) > (bills[o.customer_id][1], bills[o.customer_id][0])):
+            bills[o.customer_id] = (o.tracking_id, d, _d(o.total_amount))
+    recs = {}
+    for acc_id, d, amt in (ctx.scope(VoucherLine.objects.filter(voucher__vtype='receipt', credit__gt=0, account__customer_id__in=list(customer_ids)), 'voucher__tenant')
+                           .exclude(voucher__chq_status='pending').filter(voucher__date__lte=upto)
+                           .order_by('voucher__date', 'id').values_list('account_id', 'voucher__date', 'credit')):
+        recs[acc_id] = (d, _d(amt))
+    return bills, recs
+
+
+def r_recovery_sheet(ctx):
+    """One line a shop for the salesman to take: last bill, last recovery and the balance, area by area."""
+    dues = _dues_list(ctx)
+    upto = _upto(ctx)
+    bills, recs = _last_bills_and_recoveries(ctx, dues.keys(), upto)
+    by_area = defaultdict(list)
+    for cid, d in dues.items():
+        bal = sum((p[1] for p in _owed_parts(d, not ctx.staff)), Z)
+        if bal <= 0:
+            continue
+        a = d['acc']
+        by_area[a.area.name if a.area_id else '(no area)'].append((a, bal, bills.get(cid), recs.get(a.pk)))
+    rows, n, total = [], 0, Z
+    for area in sorted(by_area, key=str.lower):
+        items = sorted(by_area[area], key=lambda x: x[0].name.lower())
+        sub = sum((x[1] for x in items), Z)
+        rows.append(R(f'{area}   ·   {_f(sub)}', t='g'))
+        for a, bal, b, r in items:
+            n += 1
+            rows.append(R(n, a.acc_id, a.name, a.cell_no or '', _f(b[2]) if b else '', _dmy(b[1]) if b else '',
+                          _f(r[1]) if r else '', _dmy(r[0]) if r else '', _f(bal), ''))
+            total += bal
+    return _out('Recovery Sheet', ctx, [('Sr', 'r'), ('Acc ID', 'l'), ('Customer', 'l'), ('Cell', 'l'), ('Last Bill', 'r'), ('Last Bill Date', 'l'),
+                                        ('Last Recovery', 'r'), ('Last Rec. Date', 'l'), ('Balance', 'r'), ('Received', 'l')],
+                rows or [R('Nothing owed.')], ['Total', '', f'{n} shops', '', '', '', '', '', _f(total), ''] if rows else None,
+                subtitle=f'On {_dmy(upto)}' + (' · selected areas' if ctx.areas else ''))
+
+
+def r_saleman_credit_limit(ctx):
+    """Each salesman's market credit (on his bills) against the credit limit set on him."""
+    from .models import SalesStaff
+    dues = _dues_list(ctx)
+    staff = {s.id: s for s in ctx.scope(SalesStaff.objects.all())}
+    agg = defaultdict(lambda: [set(), Z, Z])   # shops, credit, late (> 30 days)
+    for cid, d in dues.items():
+        for days, amt, no, day, sid in _owed_parts(d, False):
+            if not sid:
+                continue
+            g = agg[sid]; g[0].add(cid); g[1] += amt
+            if days > 30:
+                g[2] += amt
+    rows = []
+    for sid, s in sorted(staff.items(), key=lambda x: x[1].name.lower()):
+        if ctx.staff and str(sid) != str(ctx.staff):
+            continue
+        shops, credit, late = agg.get(sid, [set(), Z, Z])
+        if not credit and s.status != 'active':
+            continue
+        lim = _d(s.credit_limit)
+        over = credit - lim if lim > 0 and credit > lim else Z
+        rows.append(R(s.name, len(shops), _f(credit), _f(late), _f(lim) if lim else 'no limit', _f(over) if over else '',
+                      f'{round(float(credit / lim * 100))}%' if lim > 0 else '', t='p' if over else None))
+    tot = ['Total', sum(r['c'][1] for r in rows), *_sum_cols(rows, (2, 3)), '', _f(sum(_d(r['c'][5] or 0) for r in rows)), '']
+    return _out('Salesman Credit Limit Report', ctx, [('Salesman', 'l'), ('Shops', 'r'), ('Market Credit', 'r'), ('Over 30 days', 'r'),
+                                                     ('Credit Limit', 'r'), ('Over Limit by', 'r'), ('Used', 'r')], rows, tot,
+                subtitle=f'On {_dmy(_upto(ctx))} — set the limit in File › Sale Man; red = over the limit')

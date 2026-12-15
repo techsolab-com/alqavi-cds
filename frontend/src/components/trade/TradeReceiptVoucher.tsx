@@ -15,6 +15,7 @@
  * Cheques, red once their cash date comes, and marked Cashed from there.
  */
 
+import PartyInfo from './PartyInfo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -29,7 +30,7 @@ import { useCompanies } from '@/components/trade/useCompanies';
 
 export type Acc = {
     id: number; acc_id: string; name: string; group: number; group_name: string; level2_name: string;
-    area_name: string | null; status: string;
+    area_name: string | null; status: string; customer?: number | null; supplier?: string | null;
 };
 type Line = { account: Acc; amount: number; note: string };
 
@@ -339,6 +340,7 @@ export default function TradeReceiptVoucher() {
 
                 {/* Lines */}
                 <div className="flex min-h-[230px] flex-col overflow-hidden rounded-lg border border-slate-500 bg-[#8a8a8a]">
+                    {fromAcc && (fromAcc.customer || fromAcc.supplier) && <PartyInfo accountId={fromAcc.id} payLabel={fromAcc.supplier ? 'Last Payment' : 'Last Recovery'} />}
                     <div className="min-h-0 flex-1 overflow-auto">
                         <table className="w-full table-fixed border-collapse bg-white text-[13px]">
                             <colgroup><col style={{ width: '9%' }} /><col style={{ width: '18%' }} /><col style={{ width: '50%' }} /><col style={{ width: '23%' }} /></colgroup>

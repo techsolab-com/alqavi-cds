@@ -41,7 +41,8 @@ def _clean(v, n):
 
 def _staff_row(s):
     return {'id': s.id, 'code': s.legacy_id, 'name': s.name, 'cell': s.cell, 'cnic': s.cnic,
-            'manager_cell1': s.manager_cell1, 'manager_cell2': s.manager_cell2, 'status': s.status}
+            'manager_cell1': s.manager_cell1, 'manager_cell2': s.manager_cell2, 'status': s.status,
+            'credit_limit': f'{s.credit_limit:.0f}' if s.credit_limit else ''}
 
 
 class TradeStaffViewSet(viewsets.ViewSet):
@@ -70,7 +71,14 @@ class TradeStaffViewSet(viewsets.ViewSet):
         cnic = _clean(d.get('cnic'), 20)
         if cnic and not (len(cnic.replace('-', '')) == 13 and cnic.replace('-', '').isdigit()):
             return None, 'CNIC must be 13 digits (e.g. 71501-1234567-1).'
-        return {'name': name, 'status': st, 'cell': _clean(d.get('cell'), 40), 'cnic': cnic,
+        lim = str(d.get('credit_limit') or '').replace(',', '').strip()
+        try:
+            lim = Decimal(lim) if lim else None
+        except Exception:
+            return None, 'Credit Limit must be a number.'
+        if lim is not None and lim < 0:
+            return None, 'Credit Limit cannot be negative.'
+        return {'name': name, 'status': st, 'cell': _clean(d.get('cell'), 40), 'cnic': cnic, 'credit_limit': lim or None,
                 'manager_cell1': _clean(d.get('manager_cell1'), 40),
                 'manager_cell2': _clean(d.get('manager_cell2'), 40)}, None
 

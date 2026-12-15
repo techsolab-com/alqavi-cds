@@ -134,6 +134,8 @@ class SalesStaff(models.Model):
     manager_cell1 = models.CharField(max_length=40, blank=True, default='')
     manager_cell2 = models.CharField(max_length=40, blank=True, default='')
     status = models.CharField(max_length=10, default='active')
+    # Most market credit the salesman's shops may owe on his bills (0 / empty = no limit).
+    credit_limit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     # Legacy StaffID — the "Salesman Code" (1, 2, 3 …); new staff get the next one.
     legacy_id = models.PositiveIntegerField(null=True, blank=True)
     tenant = models.ForeignKey(

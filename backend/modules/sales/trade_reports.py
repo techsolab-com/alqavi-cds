@@ -2009,6 +2009,8 @@ CATEGORIES = [
         ('outstanding_simple', 'Market Outstanding (Simple)', [F_D, F_S, F_A], 'rpt_account_balances'),
         ('outstanding_date', 'Market Outstanding (Date-wise)', [F_D, F_S, F_A], 'rpt_account_balances'),
         ('saleman_customer_outstanding', 'Saleman-wise Customer Outstanding', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('recovery_sheet', 'Recovery Sheet (last bill / last recovery / balance)', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('saleman_credit_limit', 'Salesman Credit Limit Report', [F_D, F_S], 'rpt_account_balances'),
     ]),
 ]
 from .trade_closing import (r_business_summary, r_credit_company, r_credit_company_detail, r_credit_saleman, r_daily_cash_flow, r_load_sheet,  # noqa: E402
@@ -2019,7 +2021,7 @@ from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sa
                                  r_sale_return_saleman, r_sale_stock, r_saleman_aging, r_saleman_company_profit, r_saleman_daily,
                                  r_saleman_invoice_count, r_stock_movement, r_supplier_ledger, r_supplier_outstanding, r_supplier_payments,
                                  r_dsr, r_monthly_pl, r_monthly_pl_detail, r_outstanding_date, r_outstanding_simple, r_recovery_summary,
-                                 r_saleman_customer_outstanding, r_supplier_profit)
+                                 r_saleman_customer_outstanding, r_supplier_profit, r_recovery_sheet, r_saleman_credit_limit)
 _EXTRA = {
     'po_date': _mk_pur('K', 'date'), 'po_invoice': _mk_pur('K', 'invoice'), 'po_supplier': _mk_pur('K', 'supplier'),
     'pur_date': _mk_pur('P', 'date'), 'pur_invoice': _mk_pur('P', 'invoice'), 'pur_product': _mk_pur('P', 'product'), 'pur_supplier': _mk_pur('P', 'supplier'),

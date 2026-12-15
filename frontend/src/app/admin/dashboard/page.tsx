@@ -162,6 +162,7 @@ const MENUS: Menu[] = [
             rp('409', 'payable_aging', 'Payable Aging'),
             rp('409', 'saleman_aging', 'Saleman Credit & Aging'),
             rp('409', 'over_limit', 'Customers Over Credit Limit'),
+            rp('412', 'saleman_credit_limit', 'Salesman Credit Limit Report'),
         ] },
         { label: 'Salesman Reports', sub: true, children: [
             rp('412', 'recovery_summary', 'Recovery Summary'),
@@ -170,6 +171,8 @@ const MENUS: Menu[] = [
             rp('412', 'dsr', 'DSR (Sale / Return / Recovery)'),
             rp('410', 'saleman_daily', 'Salesman Daily Sale Summary'),
             rp('412', 'saleman_customer_outstanding', 'Salesman-wise Customer Outstanding'),
+            rp('412', 'recovery_sheet', 'Recovery Sheet (for the salesman)'),
+            rp('412', 'saleman_credit_limit', 'Salesman Credit Limit Report'),
         ] },
         { label: 'Profit Loss Reports', sub: true, children: [
             rp('412', 'monthly_pl', 'Monthly Profit Loss - Summary'),
@@ -232,7 +235,8 @@ const MENUS: Menu[] = [
             rp('411', 'price_list_cost', 'Price List with Pur.Rate'),
             rp('401', 'stock_position', 'Stock Position Print'),
             rp('411', 'order_form', 'Order Form Print'),
-            rp('404', 'recovery_challan', 'Recovery Sheet Print'),
+            rp('412', 'recovery_sheet', 'Recovery Sheet Print'),
+            rp('404', 'recovery_challan', 'Recovery Challan (bill-wise) Print'),
             rp('404', 'customer_list', 'Outlets (Customer) Listing Print'),
             rp('401', 'stock_taking', 'Inventory Audit Print'),
             rp('411', 'last_sale', 'Last Sale Detection Report'),
