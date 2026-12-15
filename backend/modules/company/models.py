@@ -103,6 +103,8 @@ class LedgerAccount(models.Model):
     # Customers: the most they may owe (blank / 0 = no limit). A sale invoice that takes the
     # balance over it asks for confirmation before it is saved.
     credit_limit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    # Customers: Retail / Mart / Wholesale / Distributor … (schemes and reports can go by it).
+    customer_class = models.CharField(max_length=40, blank=True, default='')
     customer = models.OneToOneField('customer.Customer', on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='ledger_account')
     supplier = models.OneToOneField('supplier.Supplier', on_delete=models.SET_NULL, null=True, blank=True,

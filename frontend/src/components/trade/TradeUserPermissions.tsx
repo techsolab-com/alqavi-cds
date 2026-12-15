@@ -139,6 +139,7 @@ export default function TradeUserPermissions() {
                         </fieldset>
                         {block('masters', 5, '190px')}
                         {block('setup', 5, '190px')}
+                        {block('extras', 6, '170px')}
                     </div>
                     {/* Columns 2–4: entry windows, then reports */}
                     {[['stock', 'reports1'], ['money', 'reports2'], ['adjust', 'reports3']].map(([top, bottom], i) => (

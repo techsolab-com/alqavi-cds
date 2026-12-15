@@ -136,6 +136,9 @@ class SalesStaff(models.Model):
     status = models.CharField(max_length=10, default='active')
     # Most market credit the salesman's shops may owe on his bills (0 / empty = no limit).
     credit_limit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    # Salary sheet: monthly basic salary and commission % on his net sale.
+    basic_salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    commission_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     # Legacy StaffID — the "Salesman Code" (1, 2, 3 …); new staff get the next one.
     legacy_id = models.PositiveIntegerField(null=True, blank=True)
     tenant = models.ForeignKey(
@@ -1288,3 +1291,90 @@ class OfflineEntry(models.Model):
     class Meta:
         db_table = 'trade_offline_entries'
         ordering = ['-synced_at']
+
+
+class TradeScheme(models.Model):
+    """Schemes & discounts applied on the Sale Invoice.
+    kind 'bonus': buy `buy_qty` get `free_qty` free (e.g. 12+1);
+    kind 'discount': `disc_pct` % off from `min_qty` pieces;
+    kind 'slab': `disc_pct` % off a whole invoice of `min_amount` or more.
+    On: one product, or a company, or a category, or everything; optionally only
+    for one customer class; between the dates."""
+    KINDS = [('bonus', 'Bonus (buy + free)'), ('discount', 'Discount %'), ('slab', 'Invoice slab discount')]
+    name = models.CharField(max_length=120, blank=True, default='')
+    kind = models.CharField(max_length=10, choices=KINDS, default='bonus')
+    product = models.ForeignKey('products.Product', on_delete=models.CASCADE, null=True, blank=True, related_name='trade_schemes')
+    company = models.ForeignKey('company.Company', on_delete=models.CASCADE, null=True, blank=True, related_name='trade_schemes')
+    category = models.ForeignKey('products.Category', on_delete=models.CASCADE, null=True, blank=True, related_name='trade_schemes')
+    customer_class = models.CharField(max_length=40, blank=True, default='')
+    buy_qty = models.PositiveIntegerField(default=0)
+    free_qty = models.PositiveIntegerField(default=0)
+    disc_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    min_qty = models.PositiveIntegerField(default=0)
+    min_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    date_from = models.DateField(null=True, blank=True)
+    date_to = models.DateField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='trade_schemes')
+
+    class Meta:
+        db_table = 'trade_schemes'
+        ordering = ['-active', 'kind', 'id']
+
+
+class TradeQuotation(models.Model):
+    """A price quotation made on the Sale Invoice window: the cart, saved without
+    touching stock or accounts; 'From Quotation' loads it back to make the bill."""
+    quote_no = models.CharField(max_length=20, unique=True, db_index=True)
+    date = models.DateField()
+    customer = models.ForeignKey('customer.Customer', on_delete=models.SET_NULL, null=True, blank=True, related_name='trade_quotations')
+    customer_name = models.CharField(max_length=150, blank=True, default='')
+    staff = models.ForeignKey(SalesStaff, on_delete=models.SET_NULL, null=True, blank=True, related_name='trade_quotations')
+    items = models.JSONField(default=list)
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    detail = models.CharField(max_length=255, blank=True, default='')
+    status = models.CharField(max_length=12, default='open')   # open / billed
+    billed_as = models.CharField(max_length=120, blank=True, default='')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='trade_quotations_made')
+    created_at = models.DateTimeField(auto_now_add=True)
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='tenant_trade_quotations')
+
+    class Meta:
+        db_table = 'trade_quotations'
+        ordering = ['-date', '-id']
+
+
+class TradeDayClose(models.Model):
+    """Day Close: the cash counted by notes against the cash that should be in hand."""
+    date = models.DateField()
+    opening = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    cash_in = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    cash_out = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    expected = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    counted = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    notes = models.JSONField(default=dict)      # {"5000": 3, "1000": 12, …, "coins": 140}
+    difference = models.DecimalField(max_digits=14, decimal_places=2, default=0)   # counted − expected
+    voucher = models.ForeignKey(Voucher, on_delete=models.SET_NULL, null=True, blank=True, related_name='day_closes')
+    detail = models.CharField(max_length=255, blank=True, default='')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='trade_day_closes')
+    created_at = models.DateTimeField(auto_now_add=True)
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='tenant_trade_day_closes')
+
+    class Meta:
+        db_table = 'trade_day_closes'
+        ordering = ['-date', '-id']
+        constraints = [models.UniqueConstraint(fields=['tenant', 'date'], name='trade_day_close_once')]
+
+
+class TradeSalesTarget(models.Model):
+    """A salesman's sale target for a month (net sale, after returns)."""
+    staff = models.ForeignKey(SalesStaff, on_delete=models.CASCADE, related_name='targets')
+    month = models.DateField()    # the 1st of the month
+    target = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='trade_sales_targets')
+
+    class Meta:
+        db_table = 'trade_sales_targets'
+        ordering = ['-month', 'staff']
+        constraints = [models.UniqueConstraint(fields=['staff', 'month'], name='trade_target_once')]

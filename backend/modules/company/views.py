@@ -216,6 +216,7 @@ def _ledger_row(a):
         'cell_no': a.cell_no, 'contact_person': a.contact_person, 'address': a.address, 'status': a.status,
         'customer': a.customer_id, 'supplier': str(a.supplier_id) if a.supplier_id else None,
         'credit_limit': float(a.credit_limit) if a.credit_limit else None,
+        'customer_class': a.customer_class or '',
     }
 
 
@@ -322,6 +323,7 @@ class LedgerAccountViewSet(viewsets.ViewSet):
                 acc_id=acc_id, name=name, group=group, area=area, cell_no=cell,
                 contact_person=contact, address=address, status=st, customer=customer, supplier=supplier,
                 tenant_id=tenant_id, credit_limit=_limit(d.get('credit_limit')),
+                customer_class=(d.get('customer_class') or '').strip()[:40] if customer else '',
             )
         out = _ledger_row(acc)
         if customer:
@@ -353,6 +355,8 @@ class LedgerAccountViewSet(viewsets.ViewSet):
             acc.status = 'inactive' if str(d.get('status')).lower() == 'inactive' else 'active'
         if 'credit_limit' in d:
             acc.credit_limit = _limit(d.get('credit_limit'))
+        if 'customer_class' in d and acc.customer_id:
+            acc.customer_class = (d.get('customer_class') or '').strip()[:40]
         with transaction.atomic():
             acc.save()
             active = acc.status == 'active'

@@ -39,6 +39,9 @@ const rp = (cat: string, key: string, label: string): MenuLink => ({ label, href
 const MENUS: Menu[] = [
     { title: 'File', items: [
         { label: 'Sale Man', href: '/admin/trade/staff' },
+        { label: 'Salesman Targets & Salary', href: '/admin/trade/targets' },
+        SEP,
+        { label: 'Import from Excel (products / customers)', href: '/admin/trade/import' },
         SEP,
         { label: 'Log On', action: 'logon' },
         { label: 'Log Off', action: 'logoff' },
@@ -58,12 +61,18 @@ const MENUS: Menu[] = [
         { label: 'Product Stock Damage Reverse', href: '/admin/trade/damage-reverse' },
         SEP,
         { label: 'Update Rates /  Expiry Date', href: '/admin/trade/update-rates' },
+        SEP,
+        { label: 'Schemes & Discounts (12+1, % off, bill slab)', href: '/admin/trade/schemes' },
     ] },
     { title: 'Sale', items: [
         { label: 'Sale Invoice', href: '/admin/trade/sale-invoice' },
+        { label: 'Counter Sale (walk-in, cash)', href: '/admin/trade/counter-sale' },
         { label: 'Sale and Sale Return Records', href: '/admin/trade/sale-records' },
         SEP,
         { label: 'Sale Return', href: '/admin/trade/sale-return' },
+        SEP,
+        { label: 'Schemes & Discounts', href: '/admin/trade/schemes' },
+        rp('413', 'quotation_list', 'Quotation List'),
     ] },
     { title: 'Accounts', items: [
         { label: 'District', href: '/admin/trade/district' },
@@ -98,6 +107,8 @@ const MENUS: Menu[] = [
             { label: 'Cash Excess', href: '/admin/trade/cash-excess' },
             { label: 'Cash Short', href: '/admin/trade/cash-short' },
         ] },
+        { label: 'Day Close (cash count)', href: '/admin/trade/day-close' },
+        { label: 'Customer / Supplier Adjustment', href: '/admin/trade/adjustment' },
         SEP,
         { label: 'Bank', sub: true, children: [
             { label: 'Bank Deposit', disabled: true },
@@ -173,6 +184,9 @@ const MENUS: Menu[] = [
             rp('412', 'saleman_customer_outstanding', 'Salesman-wise Customer Outstanding'),
             rp('412', 'recovery_sheet', 'Recovery Sheet (for the salesman)'),
             rp('412', 'saleman_credit_limit', 'Salesman Credit Limit Report'),
+            SEP,
+            rp('413', 'target_achievement', 'Target vs Achievement'),
+            rp('413', 'salary_sheet', 'Salary & Commission Sheet'),
         ] },
         { label: 'Profit Loss Reports', sub: true, children: [
             rp('412', 'monthly_pl', 'Monthly Profit Loss - Summary'),
@@ -212,6 +226,10 @@ const MENUS: Menu[] = [
             rp('410', 'saleman_invoice_count', 'Saleman Invoices Count Company-wise'),
             rp('408', 'saleman_profit', 'Saleman-wise Sale and Profit'),
             rp('404', 'sale_return', 'Sale Return List'),
+            SEP,
+            rp('413', 'sale_customer_class', 'Sales Customer Class-wise'),
+            rp('413', 'quotation_list', 'Quotation List'),
+            rp('413', 'scheme_list', 'Schemes & Discounts List'),
         ] },
         { label: 'Purchase', sub: true, children: [
             rp('403', 'pur_date', 'Purchase Invoice-wise'),
@@ -229,10 +247,13 @@ const MENUS: Menu[] = [
             rp('408', 'daily_cash_flow', 'Daily Cash Flow (Cash Closing)'),
             rp('408', 'saleman_day_closing', 'Saleman Day Closing'),
             rp('408', 'business_summary', 'Business Summary'),
+            rp('413', 'day_close_summary', 'Day Close Summary (cash count)'),
+            rp('413', 'adjustment_list', 'Customer / Supplier Adjustments'),
         ] },
         { label: 'Prints', sub: true, children: [
             rp('411', 'price_list', 'Price List Print'),
             rp('411', 'price_list_cost', 'Price List with Pur.Rate'),
+            rp('413', 'price_list_offers', 'Price List with Offers (schemes)'),
             rp('401', 'stock_position', 'Stock Position Print'),
             rp('411', 'order_form', 'Order Form Print'),
             rp('412', 'recovery_sheet', 'Recovery Sheet Print'),

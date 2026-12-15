@@ -340,6 +340,12 @@ def _line(it):
     return q, b, net, _d(it.cost_price) * (q + b)
 
 
+def _ptxt(v):
+    """2.00 → '2', 2.50 → '2.5' (a Decimal read back from the database keeps its zeros)."""
+    s = f'{Decimal(str(v or 0)):f}'
+    return s.rstrip('0').rstrip('.') if '.' in s else s
+
+
 def _pct(pr, net):
     return round(float(pr / net * 100), 1) if net else 0
 
@@ -942,12 +948,12 @@ def r_recovery_sheet(ctx):
         rows.append(R(f'{area}   ·   {_f(sub)}', t='g'))
         for a, bal, b, r in items:
             n += 1
-            rows.append(R(n, a.acc_id, a.name, a.cell_no or '', _f(b[2]) if b else '', _dmy(b[1]) if b else '',
+            rows.append(R(n, a.acc_id, a.name, a.customer_class or '', a.cell_no or '', _f(b[2]) if b else '', _dmy(b[1]) if b else '',
                           _f(r[1]) if r else '', _dmy(r[0]) if r else '', _f(bal), ''))
             total += bal
-    return _out('Recovery Sheet', ctx, [('Sr', 'r'), ('Acc ID', 'l'), ('Customer', 'l'), ('Cell', 'l'), ('Last Bill', 'r'), ('Last Bill Date', 'l'),
+    return _out('Recovery Sheet', ctx, [('Sr', 'r'), ('Acc ID', 'l'), ('Customer', 'l'), ('Class', 'l'), ('Cell', 'l'), ('Last Bill', 'r'), ('Last Bill Date', 'l'),
                                         ('Last Recovery', 'r'), ('Last Rec. Date', 'l'), ('Balance', 'r'), ('Received', 'l')],
-                rows or [R('Nothing owed.')], ['Total', '', f'{n} shops', '', '', '', '', '', _f(total), ''] if rows else None,
+                rows or [R('Nothing owed.')], ['Total', '', f'{n} shops', '', '', '', '', '', '', _f(total), ''] if rows else None,
                 subtitle=f'On {_dmy(upto)}' + (' · selected areas' if ctx.areas else ''))
 
 
@@ -979,3 +985,190 @@ def r_saleman_credit_limit(ctx):
     return _out('Salesman Credit Limit Report', ctx, [('Salesman', 'l'), ('Shops', 'r'), ('Market Credit', 'r'), ('Over 30 days', 'r'),
                                                      ('Credit Limit', 'r'), ('Over Limit by', 'r'), ('Used', 'r')], rows, tot,
                 subtitle=f'On {_dmy(_upto(ctx))} — set the limit in File › Sale Man; red = over the limit')
+
+
+# ───────────────────────── 413: schemes, quotations, day close, adjustments, targets & salary ─────────────────────────
+
+def r_scheme_list(ctx):
+    from .models import TradeScheme
+    from .trade_extras import _scheme_row
+    today = datetime.date.today()
+    rows, cur = [], None
+    LABEL = {'bonus': 'Bonus schemes (buy + free)', 'discount': 'Discount offers', 'slab': 'Invoice slab discounts'}
+    for s in ctx.scope(TradeScheme.objects.all()).select_related('product', 'company', 'category').order_by('kind', '-active', 'id'):
+        if s.kind != cur:
+            rows.append(R(LABEL[s.kind], t='g')); cur = s.kind
+        x = _scheme_row(s)
+        running = s.active and (not s.date_from or s.date_from <= today) and (not s.date_to or s.date_to >= today)
+        rows.append(R(x['name'], x['on'], x['offer'], s.customer_class or 'All', _dmy(s.date_from) if s.date_from else '', _dmy(s.date_to) if s.date_to else '',
+                      'Running' if running else ('Off' if not s.active else 'Not in dates'), t=None if running else 'p'))
+    return _out('Schemes & Discounts', ctx, [('Name', 'l'), ('On', 'l'), ('Offer', 'l'), ('Customer Class', 'l'), ('From', 'l'), ('To', 'l'), ('Status', 'l')],
+                rows or [R('No schemes yet — add them in Product › Schemes & Discounts.')], None, subtitle=f'On {_dmy(today)}')
+
+
+def r_price_list_offers(ctx):
+    """Price list with the schemes running today on each product."""
+    from .models import TradeScheme
+    from .trade_extras import _scheme_row
+    today = datetime.date.today()
+    run = lambda s: (not s.date_from or s.date_from <= today) and (not s.date_to or s.date_to >= today)
+    sch = [s for s in ctx.scope(TradeScheme.objects.filter(active=True, customer_class='')).select_related('product', 'company', 'category') if run(s)]
+    item = [s for s in sch if s.kind != 'slab']
+    rows, cur = [], None
+    for p in _co_products(ctx):
+        if p.status not in (None, '', 'ACTIVE', 'active') and not p.total_quantity:
+            continue
+        c = _company(p) or '(No company)'
+        if c != cur:
+            rows.append(R(c, t='g')); cur = c
+        co = _co_id(p)
+        offers = [_scheme_row(s)['offer'] for s in item if (s.product_id == p.id) or (s.company_id and s.company_id == co)
+                  or (s.category_id and s.category_id == p.category_id) or not (s.product_id or s.company_id or s.category_id)]
+        tp, rt = _d(p.selling_price), _d(p.original_price)
+        rows.append(R(p.sku or '', p.product_name, p.carton_qty or '', _f(tp), _f(rt), ', '.join(offers)))
+    slabs = [s for s in sch if s.kind == 'slab']
+    sub = f'Offers running on {_dmy(today)}' + (' · bill slabs: ' + ', '.join(f'{_ptxt(s.disc_pct)}% on {s.min_amount:,.0f}+' for s in slabs) if slabs else '') + \
+        (f' · {ctx.company_name}' if ctx.company_name else '')
+    return _out('Price List With Offers', ctx, [('PID', 'l'), ('Product', 'l'), ('Carton', 'r'), ('T.P', 'r'), ('Retail', 'r'), ('Offer', 'l')], rows, None, subtitle=sub)
+
+
+def _co_id(p):
+    st = getattr(p, 'stock', None)
+    sp = getattr(st, 'product', None)
+    return getattr(sp, 'company_id', None)
+
+
+def r_quotation_list(ctx):
+    from .models import TradeQuotation
+    qs = ctx.scope(TradeQuotation.objects.all()).select_related('staff')
+    if ctx.dfrom:
+        qs = qs.filter(date__gte=ctx.dfrom)
+    if ctx.dto:
+        qs = qs.filter(date__lte=ctx.dto)
+    if ctx.staff:
+        qs = qs.filter(staff_id=ctx.staff)
+    rows = [R(q.quote_no, _dmy(q.date), q.customer_name or 'Walk-in', q.staff.name if q.staff_id else '', len(q.items or []), _f(q.total),
+              'Billed ' + q.billed_as if q.status == 'billed' else 'Open') for q in qs]
+    return _out('Quotation List', ctx, [('Quotation', 'l'), ('Date', 'l'), ('Customer', 'l'), ('Saleman', 'l'), ('Lines', 'r'), ('Amount', 'r'), ('Status', 'l')],
+                rows or [R('No quotations in these dates.')], ['Total', f'{len(rows)}', '', '', '', _f(sum((q.total for q in qs), Z)), ''] if rows else None)
+
+
+def r_day_close_summary(ctx):
+    from .models import TradeDayClose
+    qs = ctx.scope(TradeDayClose.objects.all()).select_related('voucher')
+    if ctx.dfrom:
+        qs = qs.filter(date__gte=ctx.dfrom)
+    if ctx.dto:
+        qs = qs.filter(date__lte=ctx.dto)
+    rows = []
+    for c in qs.order_by('date'):
+        notes = ', '.join(f'{k}×{v}' for k, v in (c.notes or {}).items() if k != 'coins') + (f', coins {c.notes["coins"]}' if (c.notes or {}).get('coins') else '')
+        rows.append(R(_dmy(c.date), _f(c.opening), _f(c.cash_in), _f(c.cash_out), _f(c.expected), _f(c.counted), _f(c.difference),
+                      c.voucher.voucher_no if c.voucher_id else '', notes, t='p' if c.difference < 0 else None))
+    return _out('Day Close Summary', ctx, [('Date', 'l'), ('Morning Cash', 'r'), ('Cash In', 'r'), ('Cash Out', 'r'), ('Should Be', 'r'), ('Counted', 'r'),
+                                           ('Short (−) / Excess', 'r'), ('Voucher', 'l'), ('Notes counted', 'l')],
+                rows or [R('No Day Close in these dates.')], ['Total', '', *_sum_cols(rows, (2, 3)), '', '', _sum_cols(rows, (6,))[0], '', ''] if rows else None)
+
+
+def r_adjustment_list(ctx):
+    from .models import Voucher, VoucherLine
+    from .trade_extras import ADJ_NAME
+    qs = ctx.scope(Voucher.objects.filter(vtype='adjustment'))
+    if ctx.dfrom:
+        qs = qs.filter(date__gte=ctx.dfrom)
+    if ctx.dto:
+        qs = qs.filter(date__lte=ctx.dto)
+    rows = []
+    for l in VoucherLine.objects.filter(voucher__in=qs).exclude(account__name__iexact=ADJ_NAME).select_related('voucher', 'account').order_by('voucher__date', 'id'):
+        cust = bool(l.account.customer_id)
+        up = (l.debit > 0) if cust else (l.credit > 0)
+        rows.append(R(l.voucher.voucher_no, _dmy(l.voucher.date), l.account.acc_id, l.account.name, 'Customer' if cust else 'Supplier',
+                      'Raised' if up else 'Lowered', _f(l.debit or l.credit), l.detail))
+    return _out('Customer / Supplier Adjustments', ctx, [('Voucher', 'l'), ('Date', 'l'), ('Acc ID', 'l'), ('Account', 'l'), ('Party', 'l'), ('Balance', 'l'),
+                                                         ('Amount', 'r'), ('Reason', 'l')], rows or [R('No adjustments in these dates.')], None)
+
+
+def _month_range(ctx):
+    d2 = ctx.dto or datetime.date.today()
+    d1 = ctx.dfrom or d2.replace(day=1)
+    return d1, d2
+
+
+def _net_sale_by_staff(ctx, d1, d2):
+    saved = ctx.dfrom, ctx.dto
+    ctx.dfrom, ctx.dto = d1, d2
+    agg = defaultdict(lambda: [Z, Z])
+    try:
+        for o in _orders(ctx):
+            agg[o.staff_id][0] += _d(o.total_amount)
+        for r in _returns(ctx):
+            agg[r.staff_id][1] += _d(r.net_amount) - _d(r.less_amount)
+    finally:
+        ctx.dfrom, ctx.dto = saved
+    return agg
+
+
+def r_target_achievement(ctx):
+    """Each salesman's target for the month(s) against his net sale (sale − returns)."""
+    from .models import SalesStaff, TradeSalesTarget
+    d1, d2 = _month_range(ctx)
+    sale = _net_sale_by_staff(ctx, d1, d2)
+    targets = defaultdict(lambda: Z)
+    for t in ctx.scope(TradeSalesTarget.objects.filter(month__gte=d1.replace(day=1), month__lte=d2), 'tenant'):
+        targets[t.staff_id] += t.target
+    rows = []
+    for s in ctx.scope(SalesStaff.objects.all()).order_by('name'):
+        if ctx.staff and str(s.id) != str(ctx.staff):
+            continue
+        gross, ret = sale.get(s.id, [Z, Z])
+        net, tgt = gross - ret, targets.get(s.id, Z)
+        if not net and not tgt:
+            continue
+        pct = round(float(net / tgt * 100)) if tgt else None
+        rows.append(R(s.name, _f(tgt) if tgt else 'no target', _f(gross), _f(ret), _f(net), f'{pct}%' if pct is not None else '',
+                      _f(tgt - net) if tgt and net < tgt else '', t='p' if pct is not None and pct < 100 else None))
+    tot = ['Total', *_sum_cols(rows, (1, 2, 3, 4)), '', _sum_cols(rows, (6,))[0]]
+    return _out('Salesman Target Achievement', ctx, [('Salesman', 'l'), ('Target', 'r'), ('Sale', 'r'), ('Returns', 'r'), ('Net Sale', 'r'),
+                                                    ('Achieved', 'r'), ('Short of Target', 'r')], rows or [R('No sale or target in these dates.')],
+                tot if rows else None, subtitle=f'From {_dmy(d1)} To {_dmy(d2)} — set targets in File › Salesman Targets & Salary; red = under target')
+
+
+def r_salary_sheet(ctx):
+    """Basic salary + commission (% of net sale) = what each salesman earns for the month."""
+    from .models import SalesStaff, TradeSalesTarget
+    d1, d2 = _month_range(ctx)
+    sale = _net_sale_by_staff(ctx, d1, d2)
+    targets = defaultdict(lambda: Z)
+    for t in ctx.scope(TradeSalesTarget.objects.filter(month__gte=d1.replace(day=1), month__lte=d2), 'tenant'):
+        targets[t.staff_id] += t.target
+    months = (d2.year - d1.year) * 12 + d2.month - d1.month + 1
+    rows = []
+    for s in ctx.scope(SalesStaff.objects.all()).order_by('name'):
+        if ctx.staff and str(s.id) != str(ctx.staff):
+            continue
+        basic = _d(s.basic_salary) * months
+        pct = _d(s.commission_pct)
+        gross, ret = sale.get(s.id, [Z, Z])
+        net = gross - ret
+        if not basic and not pct and s.status != 'active':
+            continue
+        com = (net * pct / 100).quantize(Decimal('1')) if net > 0 else Z
+        tgt = targets.get(s.id, Z)
+        rows.append(R(s.name, _f(basic), _f(net), f'{_ptxt(pct)}%' if pct else '', _f(com), f'{round(float(net / tgt * 100))}%' if tgt else '', _f(basic + com)))
+    tot = ['Total', *_sum_cols(rows, (1, 2)), '', _sum_cols(rows, (4,))[0], '', _sum_cols(rows, (6,))[0]]
+    return _out('Salary Summary With Commission', ctx, [('Salesman', 'l'), ('Basic Salary', 'r'), ('Net Sale', 'r'), ('Commission %', 'r'), ('Commission', 'r'),
+                                                       ('Target Achieved', 'r'), ('Total Payable', 'r')], rows or [R('No salesmen.')], tot if rows else None,
+                subtitle=f'From {_dmy(d1)} To {_dmy(d2)}' + (f' ({months} months of basic salary)' if months > 1 else '') +
+                ' — pay it with an Expense Voucher (Staff Salaries)')
+
+
+def r_sale_customer_class(ctx):
+    accs = _cust_accounts(ctx)
+    agg = defaultdict(lambda: [set(), 0, Z])
+    for o in _orders(ctx):
+        a = accs.get(o.customer_id)
+        k = (a.customer_class if a else '') or '(no class)'
+        agg[k][0].add(o.customer_id); agg[k][1] += 1; agg[k][2] += _d(o.total_amount)
+    rows = [R(k, len(v[0]), v[1], _f(v[2])) for k, v in sorted(agg.items(), key=lambda x: -x[1][2])]
+    tot = ['Total', sum(r['c'][1] for r in rows), sum(r['c'][2] for r in rows), _sum_cols(rows, (3,))[0]]
+    return _out('Sale by Customer Class', ctx, [('Customer Class', 'l'), ('Shops', 'r'), ('Invoices', 'r'), ('Net Sale', 'r')], rows, tot)

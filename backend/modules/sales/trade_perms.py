@@ -66,9 +66,17 @@ CATALOG = [
         ('credit_card', 'Credit Card', [S, V, U, D], ['/admin/trade/credit-card', '/admin/trade/credit-card-report']),
         ('partnership', 'Partnership', [S, V, U, D], ['/admin/trade/partnership', '/admin/trade/investors']),
         ('donation', 'Donation', [S, V, U, D], ['/admin/trade/donation']),
-        ('sale', 'Sale', [S, V], ['/admin/trade/sale-invoice', '/admin/trade/sale-records']),
+        ('sale', 'Sale', [S, V], ['/admin/trade/sale-invoice', '/admin/trade/sale-records', '/admin/trade/counter-sale']),
         ('sale_return', 'Sale Return', [S, V], ['/admin/trade/sale-return']),
         ('purrate_in_sale', 'PurRate and Pur Value in Sale', [V], []),
+    ]},
+    {'id': 'extras', 'rows': [
+        ('schemes', 'Schemes & Discounts', [S, V, U, D], ['/admin/trade/schemes']),
+        ('quotation', 'Quotation', [S, V, D], ['/admin/trade/quotations']),
+        ('day_close', 'Day Close (cash count)', [S, V, D], ['/admin/trade/day-close']),
+        ('adjustment', 'Customer / Supplier Adjustment', [S, V], ['/admin/trade/adjustment']),
+        ('import_data', 'Import from Excel', [S], ['/admin/trade/import']),
+        ('targets', 'Salesman Targets & Salary', [S, V], ['/admin/trade/targets']),
     ]},
     {'id': 'adjust', 'rows': [
         ('damage', 'Demage', [S, V], ['/admin/trade/damage-stock']),
@@ -175,6 +183,12 @@ _crud('sales/trade-financial-years/', 'financial_year')
 _crud('sales/trade-general-vouchers/', 'general_voucher', view_list=True)
 _crud('sales/trade-forward-pl/', 'general_voucher', view_list=True)
 _crud('users/trade-users/', 'new_user', view_list=True)
+_crud('sales/trade-schemes/', 'schemes', view_list=True)
+_crud('sales/trade-quotations/', 'quotation', view_list=True)
+RULES += [('POST', r'^sales/trade-quotations/[0-9]+/billed/$', None, 'sale', S)]
+_crud('sales/trade-day-close/', 'day_close', view_list=True)
+_crud('sales/trade-adjustments/', 'adjustment', view_list=True)
+RULES += [('GET', r'^sales/trade-targets/$', None, 'targets', V), ('POST', r'^sales/trade-targets/$', None, 'targets', S)]
 RULES += [('POST', r'^sales/trade-cards/dues/$', None, 'card_voucher', S)]
 # Online Orders: view the shop's orders; confirm (make the invoice), cancel, status, shop logins = save
 RULES += [('GET', r'^sales/trade-online-orders/', None, 'online_orders', V),

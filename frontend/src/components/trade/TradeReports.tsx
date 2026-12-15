@@ -100,9 +100,16 @@ export default function TradeReports() {
 
     const [fromOn, setFromOn] = useState(true); const [from, setFrom] = useState(yearStart);
     const [toOn, setToOn] = useState(true); const [to, setTo] = useState(today);
+    // Opened with ?from=&to= (e.g. a month from Salesman Targets): start on those dates.
+    useEffect(() => {
+        const q = new URLSearchParams(window.location.search);
+        const ok = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+        if (ok(q.get('from'))) setFrom(q.get('from')!);
+        if (ok(q.get('to'))) setTo(q.get('to')!);
+    }, []);
     // The day's reports (load sheet, returns, saleman day closing, cash closing) open on today.
     useEffect(() => {
-        if (['load_sheet', 'return_summary', 'saleman_day_closing', 'daily_cash_flow'].includes(type)) {
+        if (['load_sheet', 'return_summary', 'saleman_day_closing', 'daily_cash_flow'].includes(type) && !new URLSearchParams(window.location.search).get('from')) {
             const d = today(); setFrom(d); setTo(d); setFromOn(true); setToOn(true);
         }
     }, [type]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -289,6 +289,8 @@ class ProductViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
             out.append({
                 'id': str(p.id), 'code': p.sku or '', 'name': p.product_name,
                 'company': sp.company.name if (sp and sp.company_id) else '',
+                'company_id': sp.company_id if (sp and sp.company_id) else None,
+                'category_id': p.category_id,
                 'packing': max(1, int(getattr(stock, 'items_per_carton', None) or 1)),
                 'carton': p.carton_qty or 0, 'expiry_apply': p.expiry_apply,
                 'category': p.category.name if p.category_id else '',

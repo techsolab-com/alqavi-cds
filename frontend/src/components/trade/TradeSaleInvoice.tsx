@@ -25,6 +25,7 @@ import { PrintChoiceButton, useOwnPrint } from '@/components/trade/WindowPrintBu
 import { INVOICE_SIZES, savedInvoiceSize, type InvoiceSize } from '@/components/trade/TradeInvoicePrint';
 
 import { sortByMatch } from '@/lib/searchRank';
+import { CUSTOMER_CLASSES } from '@/components/trade/TradeWinShell';
 /* ───────────────────────── types & helpers ───────────────────────── */
 type Batch = {
     id: string; expiry_date: string | null; quantity: number;
@@ -33,6 +34,7 @@ type Batch = {
 type LookupProduct = {
     id: string; code: string; name: string; company: string; packing: number; carton: number; stock: number;
     cost_price: number; selling_price: number; retail_price: number; batches: Batch[];
+    company_id?: number | string | null; category_id?: number | string | null;
 };
 type SaleUnit = 'PIECE' | 'CARTON';
 type Line = {
@@ -40,6 +42,13 @@ type Line = {
     batchId: string; expiry: string | null;
     qty: number; bonus: number; tp: number; retail: number; discPct: number; shelfPct: number; cost: number;
     unit: SaleUnit; carton: number;
+    // A bill-slab scheme's % already added into discPct (so it can be taken off again).
+    slabPct?: number;
+};
+type Sch = {
+    id: number; kind: 'bonus' | 'discount' | 'slab'; name: string; offer: string;
+    product: string | null; company: string | null; category: string | null;
+    buy_qty: number; free_qty: number; disc_pct: string; min_qty: number; min_amount: string;
 };
 type Entry = {
     product: LookupProduct | null; batchId: string;
@@ -53,6 +62,8 @@ const EMPTY_ENTRY: Entry = { product: null, batchId: '', code: '', unit: 'PIECE'
 
 const num = (v: any) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const round2 = (n: number) => Math.round(n * 100) / 100;
+// Counter Sale bills the walk-in Cash Customer account.
+const CASH_CUSTOMER = '12020001';
 const fmt = (n: number) => round2(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 // Dates read as dd-mm-yyyy (e.g. 17-10-2029), like the dashboard lists.
 const ymd = (iso: string | null) => (iso ? iso.slice(0, 10).split('-').reverse().join('-') : '—');
@@ -878,7 +889,7 @@ export function ReturnFindProductWindow({ companies, askClose, onPick, onAddNew,
 /* mode 'records': the dashboard's Sale Records button — the Sale / Sale-Return
    Records window on its own (Find Account, Chart of Account, Print and Sale
    Return all work from it); closing it closes the pop-up. */
-export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice' | 'records' | 'return' | 'coa' | 'product' }) {
+export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: { mode?: 'invoice' | 'records' | 'return' | 'coa' | 'product'; counter?: boolean }) {
     // Customer
     const [customers, setCustomers] = useState<any[]>([]);
     const [customer, setCustomer] = useState<any | null>(null);
@@ -968,7 +979,7 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
     const discRef = useRef<HTMLInputElement>(null);
     const shelfRef = useRef<HTMLInputElement>(null);
 
-    useEffect(() => { document.title = `AL-QAVI TRADERS  Trade 1.0  ( ${mode === 'records' ? 'Sale Records' : mode === 'return' ? 'Sale Return' : mode === 'coa' ? 'Chart of Account' : mode === 'product' ? 'Product Detail' : 'Sale Invoice'} )`; }, [mode]);
+    useEffect(() => { document.title = `AL-QAVI TRADERS  Trade 1.0  ( ${mode === 'records' ? 'Sale Records' : mode === 'return' ? 'Sale Return' : mode === 'coa' ? 'Chart of Account' : mode === 'product' ? 'Product Detail' : counter ? 'Counter Sale' : 'Sale Invoice'} )`; }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const loadInvoiceNo = useCallback(() => {
         api.get('v1/sales/orders/next_invoice_no/')
@@ -1004,7 +1015,7 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
        Opened from Find Customer with Assets › Current assets › Accounts
        Receivables preselected, so a new account is a customer by default. */
     const CUSTOMER_GROUP = 1202;
-    const EMPTY_COA = { main: '', l2: '', l3: '', name: '', cell: '', contact: '', address: '', area: '', status: '', limit: '' };
+    const EMPTY_COA = { main: '', l2: '', l3: '', name: '', cell: '', contact: '', address: '', area: '', status: '', limit: '', cls: '' };
     const [addingCust, setAddingCust] = useState(false);
     const [coa, setCoa] = useState({ ...EMPTY_COA });
     const [groups, setGroups] = useState<{ code: number; name: string; level: number; parent: number | null }[]>([]);
@@ -1127,7 +1138,7 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
         setCoaV({
             main: String(a.main ?? ''), l2: String(a.level2 ?? ''), l3: String(a.group ?? ''),
             name: a.name || '', cell: a.cell_no || '', contact: a.contact_person || '', address: a.address || '',
-            area: a.area ? String(a.area) : '', status: a.status || '', limit: a.credit_limit ? String(a.credit_limit) : '',
+            area: a.area ? String(a.area) : '', status: a.status || '', limit: a.credit_limit ? String(a.credit_limit) : '', cls: a.customer_class || '',
         });
     };
 
@@ -1144,7 +1155,7 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
         try {
             const { data } = await api.patch(`v1/company/ledger-accounts/${coaSel.id}/`, {
                 name: coaV.name.trim(), cell_no: coaV.cell.trim(), contact_person: coaV.contact.trim(), address: coaV.address.trim(),
-                area: coaV.area || null, status: coaV.status || coaSel.status, credit_limit: coaV.limit.trim() || null,
+                area: coaV.area || null, status: coaV.status || coaSel.status, credit_limit: coaV.limit.trim() || null, customer_class: coaV.cls,
             });
             setCoaList((l) => (l || []).map((x) => (x.id === data.id ? data : x)));
             setCoaSel(data);
@@ -1334,6 +1345,12 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
                     <span className={LABEL}>Credit Limit</span>
                     <input value={f.limit} onChange={(e) => setF((c) => ({ ...c, limit: e.target.value.replace(/[^\d.]/g, '') }))} inputMode="decimal"
                         placeholder="No limit" title="The most this customer may owe. Blank = no limit." className={`${EDIT} w-full text-right`} />
+                    <span className={LABEL}>Customer Class</span>
+                    <select value={f.cls} onChange={(e) => setF((c) => ({ ...c, cls: e.target.value }))} className={COA_SELECT}
+                        title="Schemes can be given to one class only (e.g. Wholesale).">
+                        <option value="">Not set</option>
+                        {CUSTOMER_CLASSES.concat(f.cls && !CUSTOMER_CLASSES.includes(f.cls) ? [f.cls] : []).map((x) => <option key={x} value={x}>{x}</option>)}
+                    </select>
                     <span className="col-span-4 text-[12px] font-semibold text-slate-500">A sale that takes the balance over this asks before saving.</span>
                 </>}
             </div>
@@ -1374,7 +1391,7 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
         setSavingCust(true);
         try {
             const { data } = await api.post('v1/company/ledger-accounts/', {
-                group: coa.l3, name, cell_no: coa.cell.trim(), contact_person: coa.contact.trim(), address: coa.address.trim(), credit_limit: coa.limit.trim() || null,
+                group: coa.l3, name, cell_no: coa.cell.trim(), contact_person: coa.contact.trim(), address: coa.address.trim(), credit_limit: coa.limit.trim() || null, customer_class: coa.cls,
                 area: coa.area || null, status: coa.status || 'active',
             });
             toast.success(`Account ${data.acc_id} — ${name} saved.`);
@@ -1690,6 +1707,40 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
     const entryProfitPct = purRate > 0 && totalUnits + bonus > 0 ? (entryProfit / ((totalUnits + bonus) * purRate)) * 100 : 0;
     const batchLeft = batch ? batch.quantity - usedInBatch(batch.id) : 0;
 
+    /* ── schemes: the offers running for this customer (Schemes & Discounts) ── */
+    const [schemes, setSchemes] = useState<Sch[]>([]);
+    useEffect(() => {
+        if (mode !== 'invoice') return;
+        api.get('v1/sales/trade-schemes/for_invoice/', { params: customer ? { customer: customer.id } : {} })
+            .then(({ data }) => setSchemes(data.schemes || [])).catch(() => setSchemes([]));
+    }, [customer?.id, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The most particular offer wins: the product's own, then its company's, its category's, then one on everything.
+    const schemeFor = (prod: LookupProduct | null, kind: 'bonus' | 'discount') => {
+        if (!prod) return null;
+        const list = schemes.filter((s) => s.kind === kind);
+        return list.find((s) => s.product === prod.id)
+            || list.find((s) => s.company && String(s.company) === String(prod.company_id ?? ''))
+            || list.find((s) => s.category && String(s.category) === String(prod.category_id ?? ''))
+            || list.find((s) => !s.product && !s.company && !s.category) || null;
+    };
+    const bonusSch = schemeFor(p, 'bonus');
+    const discSch = schemeFor(p, 'discount');
+    // Fill Bon(U) / Special Disc % from the offer as the quantity is typed — unless the user changed them.
+    const autoSet = useRef({ id: '', bonus: '', disc: '' });
+    useEffect(() => {
+        if (!p) { autoSet.current = { id: '', bonus: '', disc: '' }; return; }
+        const prev = autoSet.current.id === p.id ? autoSet.current : { id: p.id, bonus: '', disc: '' };
+        const b = bonusSch && totalUnits > 0 ? String(Math.floor(totalUnits / Math.max(1, bonusSch.buy_qty)) * bonusSch.free_qty || '') : '';
+        const d = discSch && totalUnits > 0 && totalUnits >= (discSch.min_qty || 0) ? String(num(discSch.disc_pct)) : '';
+        autoSet.current = { id: p.id, bonus: bonusSch ? b : prev.bonus, disc: discSch ? d : prev.disc };
+        if (!bonusSch && !discSch) return;
+        setEntry((e) => ({
+            ...e,
+            ...(bonusSch && (e.bonus === '' || e.bonus === prev.bonus) ? { bonus: b } : {}),
+            ...(discSch && (e.discPct === '' || e.discPct === prev.disc) ? { discPct: d } : {}),
+        }));
+    }, [p?.id, totalUnits, bonusSch?.id, discSch?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
     const addLine = () => {
         if (!p) { toast.error('Enter a product code first.'); codeRef.current?.focus(); return; }
         if (!batch) { toast.error('This product has no stock batch to sell from.'); return; }
@@ -1733,7 +1784,7 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
             setLines((ls) => ls.filter((_, k) => k !== i));
             setSelected(-1);
             setEntry({ ...EMPTY_ENTRY });
-            applyBatch(prod, l.batchId, { qtyU: String(l.qty), bonus: l.bonus ? String(l.bonus) : '', discPct: l.discPct ? String(l.discPct) : '', shelfPct: l.shelfPct ? String(l.shelfPct) : '' });
+            applyBatch(prod, l.batchId, { qtyU: String(l.qty), bonus: l.bonus ? String(l.bonus) : '', discPct: l.discPct - (l.slabPct || 0) ? String(round2(l.discPct - (l.slabPct || 0))) : '', shelfPct: l.shelfPct ? String(l.shelfPct) : '' });
             setEntry((e) => ({ ...e, tp: String(l.tp) }));
             setTimeout(() => qtyURef.current?.focus(), 0);
         } catch { toast.error('Could not load that line.'); }
@@ -1757,10 +1808,130 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
     // The bill is saved as one invoice per company.
     const billCompanies = Array.from(new Set(lines.map((l) => l.company || '(No company)')));
 
+    // Bill slab: the biggest slab the bill reaches; "Give" adds its % to every line's Special Disc.
+    const slabSch = schemes.filter((s) => s.kind === 'slab' && amountBilled >= num(s.min_amount))
+        .sort((a, b) => num(b.min_amount) - num(a.min_amount))[0] || null;
+    const slabGiven = lines.find((l) => l.slabPct)?.slabPct || 0;
+    const slabAll = lines.length > 0 && lines.every((l) => l.slabPct === slabGiven);
+    const giveSlab = () => {
+        if (!slabSch) return;
+        const pct = num(slabSch.disc_pct);
+        setLines((ls) => ls.map((l) => ({ ...l, discPct: round2(l.discPct - (l.slabPct || 0) + pct), slabPct: pct })));
+    };
+    const undoSlab = () => setLines((ls) => ls.map((l) => (l.slabPct ? { ...l, discPct: round2(l.discPct - l.slabPct), slabPct: undefined } : l)));
+
+    /* ── quotations ── */
+    const quoteRef = useRef<{ id: number; no: string } | null>(null);
+    const [quotes, setQuotes] = useState<any[] | null>(null);
+    const quoteItems = () => lines.map((l) => ({
+        productId: l.productId, code: l.code, name: l.name, company: l.company, qty: l.qty, bonus: l.bonus, tp: l.tp,
+        retail: l.retail, discPct: l.discPct, shelfPct: l.shelfPct, unit: l.unit, carton: l.carton,
+    }));
+    const saveQuotation = () => {
+        if (!lines.length) { toast.error('Add products first.'); return; }
+        setAsk({
+            msg: `Save these ${lines.length} line(s) as a quotation${customer ? ` for ${custName(customer)}` : ''}? No stock is taken; bill it later with “From Quot.”`,
+            yes: async () => {
+                try {
+                    const { data } = await api.post('v1/sales/trade-quotations/', {
+                        customer: customer?.id || null, customer_name: customer ? custName(customer) : buyerName.trim(),
+                        staff: salesman || null, items: quoteItems(),
+                    });
+                    toast.success(`Quotation ${data.quote_no} saved — ${fmt(num(data.total))}.`, { duration: 6000 });
+                    printQuotation(data.id);
+                    resetInvoice();
+                } catch (err: any) { toast.error(String(err?.response?.data?.detail || 'Could not save the quotation.'), { duration: 6000 }); }
+            },
+        });
+    };
+    const openQuotes = () => {
+        setQuotes([]);
+        api.get('v1/sales/trade-quotations/', { params: { status: 'open' } }).then(({ data }) => setQuotes(data)).catch(() => { setQuotes(null); toast.error('Could not load the quotations.'); });
+    };
+    const printQuotation = async (id: number) => {
+        const w = window.open('', 'trade:quotation-print', 'popup=yes,width=900,height=820');
+        if (!w) return;
+        try {
+            const { data: q } = await api.get(`v1/sales/trade-quotations/${id}/`);
+            const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+            const rows = (q.items || []).map((it: any, i: number) => {
+                const gross = num(it.tp) * num(it.qty);
+                const net = gross - gross * (num(it.discPct) + num(it.shelfPct)) / 100;
+                return `<tr><td>${i + 1}</td><td>${esc(it.code)}</td><td>${esc(it.name)}</td><td class=r>${fmt(num(it.qty))}</td><td class=r>${num(it.bonus) ? fmt(num(it.bonus)) : ''}</td><td class=r>${fmt(num(it.tp))}</td><td class=r>${num(it.discPct) ? fmt(num(it.discPct)) + '%' : ''}</td><td class=r>${fmt(net)}</td></tr>`;
+            }).join('');
+            w.document.write(`<!doctype html><html><head><title>Quotation ${esc(q.quote_no)}</title><style>
+                body{font:13px Arial,sans-serif;margin:18px;color:#111} h1{margin:0;font-size:22px} .m{display:flex;justify-content:space-between;margin:10px 0 12px}
+                table{width:100%;border-collapse:collapse} th,td{border:1px solid #999;padding:4px 6px} th{background:#eee;text-align:left} .r{text-align:right}
+                tfoot td{font-weight:bold} .n{margin-top:14px;font-size:12px;color:#444} @page{size:A5 portrait;margin:8mm}</style></head><body>
+                <h1>AL-QAVI TRADERS</h1><div style="font-size:16px;font-weight:bold;margin-top:2px">QUOTATION</div>
+                <div class=m><div>To: <b>${esc(q.customer_name || 'Walk-in customer')}</b>${q.staff_name ? `<br>Saleman: ${esc(q.staff_name)}` : ''}</div>
+                <div style="text-align:right">No: <b>${esc(q.quote_no)}</b><br>Date: ${esc(String(q.date).split('-').reverse().join('-'))}</div></div>
+                <table><thead><tr><th>#</th><th>PID</th><th>Product</th><th class=r>Qty</th><th class=r>Bonus</th><th class=r>Rate</th><th class=r>Disc</th><th class=r>Amount</th></tr></thead>
+                <tbody>${rows}</tbody><tfoot><tr><td colspan=7 class=r>Total</td><td class=r>${fmt(num(q.total))}</td></tr></tfoot></table>
+                <div class=n>Rates as on the quotation date. Stock is not reserved.</div>
+                <script>window.onload=()=>{window.print()}</script></body></html>`);
+            w.document.close();
+        } catch { w.close(); toast.error('Could not print the quotation.'); }
+    };
+    // Load a quotation into the bill: today's stock, nearest expiry first (one line per batch when needed).
+    const loadQuotation = async (q: any) => {
+        try {
+            const { data: full } = await api.get(`v1/sales/trade-quotations/${q.id}/`);
+            const out: Line[] = [];
+            const short: string[] = [];
+            for (const it of full.items || []) {
+                const { data } = await api.get('v1/products/items/sale_lookup/', { params: { code: it.code } });
+                const prod: LookupProduct | undefined = data.find((x: any) => x.id === it.productId) || data[0];
+                if (!prod) { short.push(`${it.name}: not available`); continue; }
+                let qtyLeft = num(it.qty), bonusLeft = num(it.bonus);
+                for (const b of prod.batches) {
+                    let avail = b.quantity - out.filter((l) => l.batchId === b.id).reduce((s, l) => s + l.qty + l.bonus, 0);
+                    if (avail <= 0 || qtyLeft <= 0) continue;
+                    const q1 = Math.min(qtyLeft, avail); avail -= q1;
+                    const b1 = Math.min(bonusLeft, avail);
+                    out.push({
+                        productId: prod.id, code: prod.code, name: prod.name, company: prod.company, batchId: b.id, expiry: b.expiry_date,
+                        qty: q1, bonus: b1, tp: num(it.tp), retail: num(b.retail_price) || num(prod.retail_price),
+                        discPct: num(it.discPct), shelfPct: num(it.shelfPct), cost: num(b.cost_price) || num(prod.cost_price),
+                        unit: it.unit === 'CARTON' ? 'CARTON' : 'PIECE', carton: num(it.carton) || prod.carton,
+                    });
+                    qtyLeft -= q1; bonusLeft -= b1;
+                }
+                if (qtyLeft > 0 || bonusLeft > 0) short.push(`${prod.name}: ${fmt(qtyLeft + bonusLeft)} short`);
+            }
+            if (!out.length) { toast.error('None of the quotation\'s products are in stock.'); return; }
+            setLines(out); setSelected(-1); setEntry({ ...EMPTY_ENTRY });
+            const c = full.customer ? customers.find((x) => x.id === full.customer) : null;
+            if (c) { setCustomer(c); setCustInput(custCode(c)); }
+            if (full.staff) setSalesman(String(full.staff));
+            quoteRef.current = { id: full.id, no: full.quote_no };
+            setQuotes(null);
+            if (short.length) toast.error(`Not enough stock — ${short.join('; ')}`, { duration: 9000 });
+            else toast.success(`Quotation ${full.quote_no} loaded. Check and Save.`);
+        } catch { toast.error('Could not load the quotation.'); }
+    };
+    const deleteQuotation = (q: any) => setAsk({
+        msg: `Delete quotation ${q.quote_no}?`,
+        yes: async () => {
+            try { await api.delete(`v1/sales/trade-quotations/${q.id}/`); setQuotes((l) => (l || []).filter((x) => x.id !== q.id)); }
+            catch { toast.error('Could not delete.'); }
+        },
+    });
+
+    /* ── Counter Sale: the walk-in Cash Customer, paid in full ── */
+    useEffect(() => {
+        if (!counter || mode !== 'invoice' || customer || custInput || !customers.length) return;
+        const c = customers.find((x) => custCode(x) === CASH_CUSTOMER);
+        if (c) { setCustomer(c); setCustInput(custCode(c)); setTimeout(() => codeRef.current?.focus(), 0); }
+    }, [counter, customer, custInput, customers]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        if (counter && customer && custCode(customer) === CASH_CUSTOMER) setPaidCash(netAmount > 0 ? String(round2(netAmount)) : '');
+    }, [counter, netAmount, customer]); // eslint-disable-line react-hooks/exhaustive-deps
+
     /* ── save ── */
     const resetInvoice = () => {
         setLines([]); setSelected(-1); setEntry({ ...EMPTY_ENTRY });
-        setCustomer(null); setCustInput(''); setPrevBal(0);
+        setCustomer(null); setCustInput(''); setPrevBal(0); quoteRef.current = null;
         setPaidCash(''); setPaidCard(''); setBackDate(false); setSaleDate(today());
         setSellerName(''); setBuyerName('');
         loadInvoiceNo();
@@ -2165,6 +2336,11 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
             toast.success(invs.length > 1
                 ? `Saved as ${invs.length} invoices, one per company: ${invs.map((i) => `${i.tracking_id} (${i.company || 'No company'})`).join(', ')}.`
                 : `Invoice ${invs[0]?.tracking_id || invoiceNo} saved.`, { duration: invs.length > 1 ? 8000 : 4000 });
+            if (quoteRef.current && invs.length) {
+                const qn = quoteRef.current;
+                api.post(`v1/sales/trade-quotations/${qn.id}/billed/`, { invoices: invs.map((i) => i.tracking_id).join(', ') })
+                    .catch(() => toast.error(`Quotation ${qn.no} could not be marked billed.`));
+            }
             if (print && order?.id) {
                 // The first invoice prints; the print window has buttons for the bill's other invoices.
                 const url = String(order.id).startsWith('off-')   // made offline: printed from this PC
@@ -2226,12 +2402,12 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
             {/* Window caption */}
             <div className="flex shrink-0 items-center gap-2 border-b border-[#9da1d8] bg-gradient-to-r from-[#c9d6f5] via-[#dfe7fb] to-[#c9d6f5] px-3 py-1 print:hidden">
                 <span className="flex h-5 w-5 items-center justify-center rounded bg-emerald-600 text-[10px] font-black text-white">AQ</span>
-                <span className="text-[13px] font-semibold text-slate-800">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( Sale Invoice )</span>
+                <span className="text-[13px] font-semibold text-slate-800">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( {counter ? 'Counter Sale' : 'Sale Invoice'} )</span>
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 px-3 pb-2 pt-1.5">
                 <div className="flex shrink-0 items-baseline gap-4">
-                    <h1 className="text-[24px] font-black leading-none tracking-tight text-[#1f2bd6]">Sale</h1>
+                    <h1 className="text-[24px] font-black leading-none tracking-tight text-[#1f2bd6]">{counter ? 'Counter Sale' : 'Sale'}</h1>
                     {late && num(late.late_amount) > 0 && (() => {
                         const lb = late.bills.filter((b: any) => b.late_days > 0);
                         const old = lb[0];
@@ -2244,6 +2420,28 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
                             </span>
                         );
                     })()}
+                    {/* Schemes: the offer on the product being added, and the bill slab. */}
+                    <span className="ml-auto flex min-w-0 items-center gap-2 self-center">
+                        {p && (bonusSch || discSch) && (
+                            <span className="truncate rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[13px] font-semibold text-emerald-800"
+                                title="Filled into Bon(U) / Special Disc % — you can still change them">
+                                Offer: {[bonusSch?.offer, discSch?.offer].filter(Boolean).join(' · ')}
+                            </span>
+                        )}
+                        {slabSch && !(slabAll && slabGiven === num(slabSch.disc_pct)) && (
+                            <span className="flex shrink-0 items-center gap-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[13px] font-semibold text-amber-900">
+                                Bill slab: {slabSch.offer}
+                                <button type="button" onClick={giveSlab} className="rounded bg-amber-600 px-2 text-[12px] font-bold text-white hover:bg-amber-700">Give {num(slabSch.disc_pct)}%</button>
+                            </span>
+                        )}
+                        {slabGiven > 0 && (
+                            <span className="flex shrink-0 items-center gap-1.5 rounded border border-slate-300 bg-white px-2 py-0.5 text-[12.5px] text-slate-700">
+                                Slab {slabGiven}% {slabSch && num(slabSch.disc_pct) === slabGiven ? 'given' : <b className="text-red-700">given — bill no longer qualifies</b>}
+                                <button type="button" onClick={undoSlab} className="text-[12px] text-[#1f2bd6] underline">Undo</button>
+                            </span>
+                        )}
+                        {quoteRef.current && <span className="shrink-0 rounded bg-indigo-100 px-2 py-0.5 text-[12.5px] font-semibold text-indigo-800">From quotation {quoteRef.current.no}</span>}
+                    </span>
                 </div>
 
                 {/* Row 1 — customer / product / stock */}
@@ -2506,6 +2704,8 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
                     </div>
                     {/* The buttons on their own row, so the payment boxes above have room. */}
                     <div className="col-span-5 flex justify-end gap-2">
+                        <button type="button" onClick={openQuotes} className={`${ACTION_BTN} mr-auto`} title="Bill an open quotation">From Quot.</button>
+                        <button type="button" onClick={saveQuotation} disabled={!lines.length} className={ACTION_BTN} title="Save the lines as a quotation (no stock taken) and print it">Save as Quot.</button>
                         <button type="button" onClick={newInvoice} className={ACTION_BTN}><span className="underline">N</span>ew Invoice</button>
                         <button type="button" onClick={() => saveInvoice(false)} disabled={saving || saveMissing.length > 0} title={saveHint} className={ACTION_BTN}>
                             {saving ? <Loader2 size={14} className="animate-spin" /> : <><span className="underline">S</span>ave</>}
@@ -2524,6 +2724,41 @@ export default function TradeSaleInvoice({ mode = 'invoice' }: { mode?: 'invoice
             </div>
             </FitStage>
             </div>
+
+            {/* ─── Open quotations ─── */}
+            {quotes && (
+                <Modal title="Open Quotations" onClose={() => setQuotes(null)} wide>
+                    <div className="max-h-[60vh] overflow-auto p-3">
+                        <table className="w-full table-fixed border-collapse text-[13px]">
+                            <colgroup><col style={{ width: 110 }} /><col style={{ width: 100 }} /><col /><col style={{ width: 120 }} /><col style={{ width: 60 }} /><col style={{ width: 110 }} /><col style={{ width: 170 }} /></colgroup>
+                            <thead className="sticky top-0 bg-gradient-to-b from-white to-[#e9e9f1] text-left">
+                                <tr>{['Quotation', 'Date', 'Customer', 'Saleman', 'Lines', 'Amount', ''].map((h, i) => <th key={i} className={`border-b border-r border-slate-400 px-1.5 py-1 ${i === 4 || i === 5 ? 'text-right' : ''}`}>{h}</th>)}</tr>
+                            </thead>
+                            <tbody>
+                                {quotes.map((q) => (
+                                    <tr key={q.id} className="tabular-nums hover:bg-indigo-50">
+                                        <td className="border-b border-r border-slate-300 px-1.5 py-1 font-mono">{q.quote_no}</td>
+                                        <td className="border-b border-r border-slate-300 px-1.5 py-1">{ymd(q.date)}</td>
+                                        <td className="truncate border-b border-r border-slate-300 px-1.5 py-1">{q.customer_name || 'Walk-in'}</td>
+                                        <td className="truncate border-b border-r border-slate-300 px-1.5 py-1">{q.staff_name}</td>
+                                        <td className="border-b border-r border-slate-300 px-1.5 py-1 text-right">{q.lines}</td>
+                                        <td className="border-b border-r border-slate-300 px-1.5 py-1 text-right">{fmt(num(q.total))}</td>
+                                        <td className="border-b border-r border-slate-300 px-1.5 py-1">
+                                            <span className="flex gap-3">
+                                                <button type="button" onClick={() => (lines.length ? setAsk({ msg: 'Replace the lines on this bill with the quotation?', yes: () => loadQuotation(q) }) : loadQuotation(q))}
+                                                    className="font-semibold text-[#1f2bd6] underline">Bill it</button>
+                                                <button type="button" onClick={() => printQuotation(q.id)} className="text-slate-700 underline">Print</button>
+                                                <button type="button" onClick={() => deleteQuotation(q)} className="text-red-700 underline">Delete</button>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                                {!quotes.length && <tr><td colSpan={7} className="px-3 py-4 text-center text-slate-500">No open quotations. Add products, then “Save as Quot.”</td></tr>}
+                            </tbody>
+                        </table>
+                    </div>
+                </Modal>
+            )}
 
             {/* ─── Close / delete confirmation ─── */}
             {ask && <ConfirmBox msg={ask.msg} onNo={() => setAsk(null)} onYes={() => { const fn = ask.yes; setAsk(null); fn(); }} />}
