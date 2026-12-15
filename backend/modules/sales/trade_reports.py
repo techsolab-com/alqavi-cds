@@ -1998,6 +1998,18 @@ CATEGORIES = [
         ('price_list_cost', 'Price List with Pur.Rate', ['find?:company'], 'rpt_stock_pur_rate'),
         ('order_form', 'Order Form (for bookers)', ['find?:company'], 'rpt_stock_taking'),
     ]),
+    ('412', '412-Profit Loss / Saleman / Outstanding', [
+        ('monthly_pl', 'Monthly Profit Loss - Summary', [F_D], 'rpt_profit_loss'),
+        ('monthly_pl_detail', 'Monthly Profit Loss - Detail', [F_D], 'rpt_profit_loss'),
+        ('supplier_profit', 'Supplier Wise Profit', [F_D, F_S, F_A], 'rpt_product_sale'),
+        None,
+        ('recovery_summary', 'Recovery Summary (Saleman-wise)', [F_D, F_S], 'rpt_journal'),
+        ('dsr', 'DSR - Daily Sales Report (Sale / Return / Recovery)', [F_D, F_S], 'rpt_sale_saleman'),
+        None,
+        ('outstanding_simple', 'Market Outstanding (Simple)', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('outstanding_date', 'Market Outstanding (Date-wise)', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('saleman_customer_outstanding', 'Saleman-wise Customer Outstanding', [F_D, F_S, F_A], 'rpt_account_balances'),
+    ]),
 ]
 from .trade_closing import (r_business_summary, r_credit_company, r_credit_company_detail, r_credit_saleman, r_daily_cash_flow, r_load_sheet,  # noqa: E402
                             r_return_summary, r_saleman_day_closing, r_saleman_profit)
@@ -2005,7 +2017,9 @@ from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sa
                                  r_customer_monthly, r_dead_parties, r_last_sale, r_order_form, r_outstanding_invoice, r_over_limit,
                                  r_payable_aging, r_price_list, r_price_list_cost, r_product_customer, r_receivable_aging, r_sale_category,
                                  r_sale_return_saleman, r_sale_stock, r_saleman_aging, r_saleman_company_profit, r_saleman_daily,
-                                 r_saleman_invoice_count, r_stock_movement, r_supplier_ledger, r_supplier_outstanding, r_supplier_payments)
+                                 r_saleman_invoice_count, r_stock_movement, r_supplier_ledger, r_supplier_outstanding, r_supplier_payments,
+                                 r_dsr, r_monthly_pl, r_monthly_pl_detail, r_outstanding_date, r_outstanding_simple, r_recovery_summary,
+                                 r_saleman_customer_outstanding, r_supplier_profit)
 _EXTRA = {
     'po_date': _mk_pur('K', 'date'), 'po_invoice': _mk_pur('K', 'invoice'), 'po_supplier': _mk_pur('K', 'supplier'),
     'pur_date': _mk_pur('P', 'date'), 'pur_invoice': _mk_pur('P', 'invoice'), 'pur_product': _mk_pur('P', 'product'), 'pur_supplier': _mk_pur('P', 'supplier'),

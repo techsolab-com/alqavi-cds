@@ -698,3 +698,209 @@ def r_order_form(ctx):
         rows.append(R(p.sku or '', p.product_name, int(p.total_quantity or 0), _f(p.selling_price), '', '', ''))
     return _out('Order Form', ctx, [('PID', 'l'), ('Product', 'l'), ('Stock', 'r'), ('T.P', 'r'), ('Qty', 'l'), ('Bonus', 'l'), ('Remarks', 'l')], rows, None,
                 subtitle='Shop: ______________________   Date: ____________   Booker: ______________' + (f'   ({ctx.company_name})' if ctx.company_name else ''))
+
+
+# ───────────────────────── 412: profit & loss by month, saleman, market outstanding ─────────────────────────
+
+def _months_back(ctx, n=12):
+    """(from, to) of the period; with no From date, the last n months up to To."""
+    dto = _upto(ctx)
+    if ctx.dfrom:
+        return ctx.dfrom, dto
+    y, m = dto.year, dto.month - (n - 1)
+    while m < 1:
+        m += 12; y -= 1
+    return datetime.date(y, m, 1), dto
+
+
+def _pl_by_month(ctx):
+    """{account: {(y, m): income-or-expense amount}} and the months, from the ledger."""
+    from .trade_reports import _is_pl
+    d1, d2 = _months_back(ctx)
+    agg = defaultdict(lambda: defaultdict(lambda: Z))
+    months = set()
+    for d, no, acc, det, dr, cr, st in _ledger(ctx, upto=d2, since=d1):
+        if not _is_pl(acc):
+            continue
+        m = (d.year, d.month)
+        months.add(m)
+        inc = str(acc.group.code if acc.group_id else acc.acc_id)[:1] == '4'
+        agg[acc][m] += (cr - dr) if inc else (dr - cr)
+    return agg, sorted(months)[-12:], d1, d2
+
+
+def _monthly_pl(ctx, detail):
+    from modules.company.models import AccountGroup
+    agg, months, d1, d2 = _pl_by_month(ctx)
+    groups = {g.id: g for g in ctx.scope(AccountGroup.objects.all())}
+    rows, totals = [], {}
+    for head, digit in (('Income', '4'), ('Expenses', '5')):
+        rows.append(R(head, t='g'))
+        lines = defaultdict(lambda: defaultdict(lambda: Z))
+        for acc, by_m in agg.items():
+            if str(acc.group.code if acc.group_id else acc.acc_id)[:1] != digit:
+                continue
+            key = (acc.acc_id, acc.name) if detail else ((str(groups[acc.group_id].code), groups[acc.group_id].name) if acc.group_id in groups else ('', acc.name))
+            for m, v in by_m.items():
+                lines[key][m] += v
+        t = defaultdict(lambda: Z)
+        for key in sorted(lines):
+            vals = [lines[key].get(m, Z) for m in months]
+            if not any(abs(v) >= Decimal('0.005') for v in vals):
+                continue
+            rows.append(R(key[0], key[1], *[_f(v) if v else '' for v in vals], _f(sum(vals, Z))))
+            for m, v in zip(months, vals):
+                t[m] += v
+        tv = [t[m] for m in months]
+        rows.append(R('', f'Total {head}', *[_f(v) for v in tv], _f(sum(tv, Z)), t='s'))
+        totals[digit] = tv
+    net = [a - b for a, b in zip(totals['4'], totals['5'])]
+    cols = [('Acc ID' if detail else 'Group', 'l'), ('Account' if detail else 'Account Group', 'l')] + \
+        [(datetime.date(y, m, 1).strftime('%b %y'), 'r') for y, m in months] + [('Total', 'r')]
+    return _out('Monthly Profit Loss - ' + ('Detail' if detail else 'Summary'), ctx, cols, rows,
+                ['', 'Net Profit / (Loss)', *[_f(v) for v in net], _f(sum(net, Z))],
+                subtitle=f'From {_dmy(d1)} To {_dmy(d2)}' + (' (last 12 months shown)' if len(months) == 12 else ''))
+
+
+def r_monthly_pl(ctx):
+    return _monthly_pl(ctx, False)
+
+
+def r_monthly_pl_detail(ctx):
+    return _monthly_pl(ctx, True)
+
+
+def r_supplier_profit(ctx):
+    """Sale, cost and profit of the goods of each supplier."""
+    from .models import PurchaseOrder, PurchaseOrderItem
+    # A product's supplier: the one it was last bought from (else the one set on the product).
+    last = {}
+    for sp, name in (PurchaseOrderItem.objects.filter(purchase_order__in=ctx.scope(PurchaseOrder.objects.filter(status='RECEIVED', supplier__isnull=False)))
+                     .order_by('purchase_order__order_date', 'id').values_list('product_id', 'purchase_order__supplier__name')):
+        last[sp] = name
+    agg = defaultdict(lambda: [0, 0, Z, Z])
+    for it in _items_for(ctx).select_related('product__supplier'):
+        p = it.product
+        sp = getattr(getattr(p, 'stock', None), 'product_id', None) if p else None
+        name = last.get(sp) or (p.supplier.name if p and p.supplier_id else '') or '(no purchase found)'
+        q, b, net, cost = _line(it)
+        a = agg[name]; a[0] += q; a[1] += b; a[2] += net; a[3] += cost
+    rows = [R(k, v[0], v[1], _f(v[2]), _f(v[3]), _f(v[2] - v[3]), _pct(v[2] - v[3], v[2])) for k, v in sorted(agg.items(), key=lambda x: -(x[1][2] - x[1][3]))]
+    net, pr = sum((v[2] for v in agg.values()), Z), sum((v[2] - v[3] for v in agg.values()), Z)
+    tot = ['Total', sum(r['c'][1] for r in rows), sum(r['c'][2] for r in rows), *_sum_cols(rows, (3, 4, 5)), _pct(pr, net)]
+    return _out('Supplier Wise Profit', ctx, [('Supplier', 'l'), ('Qty', 'r'), ('Bonus', 'r'), ('Net Sale', 'r'), ('Cost', 'r'), ('Profit', 'r'), ('Profit %', 'r')],
+                rows or [R('No sales in these dates.')], tot if rows else None)
+
+
+def _receipts(ctx):
+    """[(voucher, cash amount, bank / cheque amount)] of receipt vouchers in the period."""
+    from .models import Voucher, VoucherLine
+    qs = ctx.scope(Voucher.objects.filter(vtype='receipt')).exclude(chq_status='pending').select_related('staff')
+    if ctx.dfrom:
+        qs = qs.filter(date__gte=ctx.dfrom)
+    if ctx.dto:
+        qs = qs.filter(date__lte=ctx.dto)
+    if ctx.staff:
+        qs = qs.filter(staff_id=ctx.staff)
+    split = defaultdict(lambda: [Z, Z])
+    for l in VoucherLine.objects.filter(voucher__in=qs, debit__gt=0).select_related('account').only('voucher_id', 'debit', 'account__acc_id'):
+        split[l.voucher_id][0 if l.account.acc_id == '12040001' else 1] += _d(l.debit)
+    return [(v, *split[v.id]) for v in qs]
+
+
+def r_recovery_summary(ctx):
+    agg = defaultdict(lambda: [0, Z, Z])
+    for v, cash, bank in _receipts(ctx):
+        a = agg[v.staff.name if v.staff_id else '(no saleman)']
+        a[0] += 1; a[1] += cash; a[2] += bank
+    rows = [R(k, v[0], _f(v[1]), _f(v[2]), _f(v[1] + v[2])) for k, v in sorted(agg.items(), key=lambda x: x[0].lower())]
+    tot = ['Total', sum(r['c'][1] for r in rows), *_sum_cols(rows, (2, 3, 4))]
+    return _out('Recovery Summary (Saleman-wise)', ctx, [('Saleman', 'l'), ('Vouchers', 'r'), ('Cash', 'r'), ('Bank / Cheque', 'r'), ('Total Recovery', 'r')],
+                rows or [R('No recovery in these dates.')], tot if rows else None)
+
+
+def r_dsr(ctx):
+    """Daily Sales Report: each saleman's sale, returns and recovery per day."""
+    agg = defaultdict(lambda: [0, Z, Z, Z])
+    nm = lambda s: s.name if s else '(none)'
+    for o in _orders(ctx).select_related('staff'):
+        x = agg[(nm(o.staff if o.staff_id else None), _odate(o))]
+        x[0] += 1; x[1] += _d(o.total_amount)
+    for r in _returns(ctx):
+        agg[(nm(r.staff if r.staff_id else None), r.return_date)][2] += _d(r.net_amount) - _d(r.less_amount)
+    for v, cash, bank in _receipts(ctx):
+        agg[(nm(v.staff if v.staff_id else None), v.date)][3] += cash + bank
+    rows, cur = [], None
+    for (sm, d), (n, sale, ret, rec) in sorted(agg.items(), key=lambda x: (x[0][0].lower(), x[0][1])):
+        if sm != cur:
+            rows.append(R(sm, t='g')); cur = sm
+        rows.append(R(_dmy(d), n, _f(sale), _f(ret), _f(sale - ret), _f(rec), _f(sale - ret - rec)))
+    tot = ['Total', sum(r['c'][1] for r in rows if r['t'] is None), *_sum_cols(rows, (2, 3, 4, 5, 6))]
+    return _out('DSR — Daily Sales Report (Saleman-wise)', ctx, [('Date', 'l'), ('Invoices', 'r'), ('Sale', 'r'), ('Returns', 'r'), ('Net Sale', 'r'),
+                                                                ('Recovery', 'r'), ('Credit Added', 'r')], rows or [R('Nothing in these dates.')], tot if rows else None)
+
+
+def r_outstanding_simple(ctx):
+    dues = _dues_list(ctx)
+    rows = []
+    for cid, d in sorted(dues.items(), key=lambda x: x[1]['acc'].name.lower()):
+        a = d['acc']
+        owed = sum((p[1] for p in _owed_parts(d, not ctx.staff)), Z)
+        if owed <= 0:
+            continue
+        rows.append(R(a.acc_id, a.name, a.area.name if a.area_id else '', a.cell_no or '', _f(owed)))
+    tot = ['Total', f'{len(rows)} customers', '', '', *_sum_cols(rows, (4,))]
+    return _out('Market Outstanding (Simple)', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Area', 'l'), ('Cell No', 'l'), ('Balance', 'r')], rows, tot,
+                subtitle=f'On {_dmy(_upto(ctx))}')
+
+
+def r_outstanding_date(ctx):
+    """Unpaid bills by the date of the bill (oldest first)."""
+    dues = _dues_list(ctx)
+    names = _staff_names(ctx)
+    bills = []
+    for cid, d in dues.items():
+        a = d['acc']
+        for days, amt, no, day, sid in _owed_parts(d, not ctx.staff):
+            bills.append((day or datetime.date(1900, 1, 1), no, a, days, names.get(sid, '') if sid else '', amt))
+    rows, cur, sub = [], None, Z
+    for day, no, a, days, sm, amt in sorted(bills, key=lambda b: (b[0], b[1])):
+        label = _dmy(day) if day.year > 1900 else 'Old balance'
+        if label != cur:
+            if cur is not None:
+                rows.append(R('', '', f'Total {cur}', '', '', _f(sub), t='s'))
+            rows.append(R(label, t='g')); cur, sub = label, Z
+        rows.append(R(no, a.acc_id, a.name, days if day.year > 1900 else '', sm, _f(amt)))
+        sub += amt
+    if cur is not None:
+        rows.append(R('', '', f'Total {cur}', '', '', _f(sub), t='s'))
+    tot = ['Total', f'{len(bills)} bills', '', '', '', _f(sum((b[5] for b in bills), Z))]
+    return _out('Market Outstanding (Date-wise)', ctx, [('Invoice', 'l'), ('Acc ID', 'l'), ('Customer', 'l'), ('Days', 'r'), ('Saleman', 'l'), ('Owed', 'r')],
+                rows, tot, subtitle=f'Unpaid bills on {_dmy(_upto(ctx))}, by bill date')
+
+
+def r_saleman_customer_outstanding(ctx):
+    """Saleman > customer: what each shop owes on that saleman's bills."""
+    dues = _dues_list(ctx)
+    names = _staff_names(ctx)
+    agg = defaultdict(lambda: [0, Z, None])
+    for cid, d in dues.items():
+        a = d['acc']
+        for days, amt, no, day, sid in _owed_parts(d, not ctx.staff):
+            x = agg[(names.get(sid, '(old balance / no saleman)') if sid else '(old balance / no saleman)', a.acc_id, a.name, a.area.name if a.area_id else '')]
+            x[0] += 1; x[1] += amt
+            if day and (x[2] is None or day < x[2]):
+                x[2] = day
+    rows, cur, sub = [], None, Z
+    for (sm, aid, name, area), (n, owed, oldest) in sorted(agg.items(), key=lambda x: (x[0][0].lower(), x[0][2].lower())):
+        if sm != cur:
+            if cur is not None:
+                rows.append(R('', f'Total {cur}', '', '', '', _f(sub), t='s'))
+            rows.append(R(sm, t='g')); cur, sub = sm, Z
+        rows.append(R(aid, name, area, n, _dmy(oldest) if oldest else '', _f(owed)))
+        sub += owed
+    if cur is not None:
+        rows.append(R('', f'Total {cur}', '', '', '', _f(sub), t='s'))
+    tot = ['Total', f"{sum(1 for r in rows if r['t'] is None)} shops", '', '', '', _f(sum((v[1] for v in agg.values()), Z))]
+    return _out('Saleman-wise Customer Outstanding', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Area', 'l'), ('Bills', 'r'), ('Oldest Bill', 'l'), ('Owed', 'r')],
+                rows, tot, subtitle=f'On {_dmy(_upto(ctx))}, by the saleman of each bill')
