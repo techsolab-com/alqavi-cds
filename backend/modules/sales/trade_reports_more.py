@@ -1,0 +1,700 @@
+"""More Data Reports: ledgers by party, aging and market outstanding, sales
+analysis, stock movement, price list / order form.
+
+Each r_<key>(ctx) returns the same shape as trade_reports: {title, subtitle,
+columns, rows, total}. They are listed in trade_reports.CATEGORIES (409-411)."""
+import datetime
+from collections import defaultdict
+from decimal import Decimal
+
+from django.db.models import Q
+
+from .trade_reports import (R, Z, _company, _cust_accounts, _d, _dmy, _f, _items, _ledger, _odate, _orders, _out, _products,
+                            _returns, _sup, _vline_date, r_ledger)
+
+BUCKETS = [(30, '0-30'), (60, '31-60'), (90, '61-90'), (180, '91-180'), (None, 'Over 180')]
+
+
+def _bucket(days):
+    for i, (upto, _) in enumerate(BUCKETS):
+        if upto is None or days <= upto:
+            return i
+    return len(BUCKETS) - 1
+
+
+def _sum_cols(rows, idx):
+    return [_f(sum(_d(r['c'][i]) for r in rows if r['t'] is None)) for i in idx]
+
+
+def _upto(ctx):
+    return ctx.dto or datetime.date.today()
+
+
+def _staff_names(ctx):
+    from .models import SalesStaff
+    return {s.id: s.name for s in ctx.scope(SalesStaff.objects.all())}
+
+
+def _dues(ctx):
+    """customer_dues for the chosen areas / saleman, up to the To date."""
+    from .trade_dues import customer_dues
+    ids = None
+    if ctx.areas:
+        ids = [cid for cid, a in _cust_accounts(ctx).items() if a.area_id in ctx.areas]
+    return customer_dues(ctx.user, customer_ids=ids, upto=_upto(ctx), staff=ctx.staff)
+
+
+def _owed_parts(d, with_opening):
+    """[(age days, amount, bill no, bill date, staff id)] of what a customer owes; the
+    balance from before any bill (opening / old history) counts as the oldest."""
+    upto = d['_upto']
+    parts = [((upto - b['date']).days, b['owed'], b['no'], b['date'], b['staff']) for b in d['bills']]
+    if with_opening and d['opening'] > 0:
+        parts.insert(0, (10 ** 4, d['opening'], 'Old balance', None, None))
+    return parts
+
+
+def _dues_list(ctx):
+    upto = _upto(ctx)
+    out = _dues(ctx)
+    for d in out.values():
+        d['_upto'] = upto
+    return out
+
+
+# ───────────────────────── ledgers ─────────────────────────
+
+def _party_ledger(ctx, acc, what):
+    if not acc:
+        return _out(f'{what} Ledger', ctx, [('', 'l')], [R(f'Find the {what.lower()} first.')], subtitle='')
+    ctx.account = acc.acc_id
+    out = r_ledger(ctx)
+    out['title'] = f'{what} Ledger — {acc.acc_id} {acc.name}'
+    return out
+
+
+def r_customer_ledger(ctx):
+    return _party_ledger(ctx, ctx.customer_acc, 'Customer')
+
+
+def r_supplier_ledger(ctx):
+    return _party_ledger(ctx, ctx.supplier_acc, 'Supplier')
+
+
+def r_customer_detail_ledger(ctx):
+    """Customer ledger with the products of every sale invoice under it."""
+    out = r_customer_ledger(ctx)
+    if not ctx.customer_acc:
+        return out
+    from .models import Order, OrderItem
+    nos = [r['c'][1] for r in out['rows'] if r['t'] is None and str(r['c'][1] or '').startswith('S')]
+    items = defaultdict(list)
+    orders = {o.tracking_id: o.id for o in ctx.scope(Order.objects.filter(tracking_id__in=nos)).only('id', 'tracking_id')}
+    for it in OrderItem.objects.filter(order_id__in=list(orders.values())).select_related('product').order_by('id'):
+        items[it.order_id].append(it)
+    rows = []
+    for r in out['rows']:
+        rows.append(r)
+        oid = orders.get(r['c'][1]) if r['t'] is None else None
+        for it in items.get(oid, []):
+            p = it.product
+            qty = f"{it.quantity}{f' + {it.bonus_quantity}' if it.bonus_quantity else ''}"
+            net = _d(it.price) * (it.quantity or 0) - _d(it.discount)
+            rows.append(R('', '', f"      {p.sku if p else ''} {p.product_name if p else '(deleted)'}  ·  {qty} × {_f(it.price)} = {_f(net)}", '', '', '', ''))
+    out['rows'] = rows
+    out['title'] = out['title'].replace('Customer Ledger', 'Customer Detailed Ledger')
+    return out
+
+
+# ───────────────────────── aging / outstanding ─────────────────────────
+
+def r_receivable_aging(ctx):
+    dues = _dues_list(ctx)
+    rows, cur = [], None
+    for cid, d in sorted(dues.items(), key=lambda x: ((x[1]['acc'].area.name if x[1]['acc'].area_id else '~').lower(), x[1]['acc'].name.lower())):
+        a = d['acc']
+        b = [Z] * len(BUCKETS)
+        for days, amt, *_ in _owed_parts(d, not ctx.staff):
+            b[_bucket(days)] += amt
+        total = sum(b, Z)
+        if total <= 0:
+            continue
+        area = a.area.name if a.area_id else '(no area)'
+        if area != cur:
+            rows.append(R(area, t='g')); cur = area
+        rows.append(R(a.acc_id, a.name, _f(total), *[_f(x) if x else '' for x in b]))
+    tot = ['Total', f"{sum(1 for r in rows if r['t'] is None)} customers"] + _sum_cols(rows, range(2, 3 + len(BUCKETS)))
+    return _out('Receivable Aging Report', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Balance', 'r')] + [(f'{h} days' if h[0].isdigit() else h, 'r') for _, h in BUCKETS],
+                rows, tot, subtitle=f'Owed on {_dmy(_upto(ctx))}, by age of the bill (days since the sale)')
+
+
+def r_payable_aging(ctx):
+    """What we owe each supplier, by age of the unpaid purchase."""
+    from .models import PurchaseOrder
+    from .vouchers import account_balance
+    from modules.company.models import LedgerAccount
+    upto = _upto(ctx)
+    by_sup = defaultdict(lambda: [Z] * len(BUCKETS))
+    for po in ctx.scope(PurchaseOrder.objects.filter(status='RECEIVED', order_date__date__lte=upto)).only('supplier_id', 'order_date', 'total_amount', 'paid_amount'):
+        rem = _d(po.total_amount) - _d(po.paid_amount)
+        if rem > 0 and po.supplier_id:
+            by_sup[po.supplier_id][_bucket((upto - po.order_date.date()).days)] += rem
+    rows = []
+    for a in sorted(ctx.scope(LedgerAccount.objects.filter(supplier__isnull=False)), key=lambda a: a.name.lower()):
+        bal = account_balance(a, ctx.user)
+        b = by_sup.get(a.supplier_id)
+        if not b and bal == 0:
+            continue
+        b = b or [Z] * len(BUCKETS)
+        owed = sum(b, Z)
+        rows.append(R(a.acc_id, a.name, _f(bal), _f(owed - bal) if owed - bal else '', *[_f(x) if x else '' for x in b]))
+    tot = ['Total', f'{len(rows)} suppliers'] + _sum_cols(rows, range(2, 4 + len(BUCKETS)))
+    return _out('Payable Aging Report', ctx, [('Acc ID', 'l'), ('Supplier', 'l'), ('Balance (to pay)', 'r'), ('Advance paid', 'r')]
+                + [(f'{h} days' if h[0].isdigit() else h, 'r') for _, h in BUCKETS], rows, tot,
+                subtitle=f'Unpaid purchases on {_dmy(upto)}, by age of the purchase')
+
+
+def r_saleman_aging(ctx):
+    """Market credit per saleman (from his bills), by age, with customers over their limit."""
+    dues = _dues_list(ctx)
+    names = _staff_names(ctx)
+    agg = defaultdict(lambda: [set(), set(), [Z] * len(BUCKETS)])
+    for cid, d in dues.items():
+        a = d['acc']
+        lim = _d(a.credit_limit)
+        for days, amt, no, day, sid in _owed_parts(d, not ctx.staff):
+            g = agg[names.get(sid, '(old balance / no saleman)') if sid else '(old balance / no saleman)']
+            g[0].add(cid)
+            if lim > 0 and d['balance'] > lim:
+                g[1].add(cid)
+            g[2][_bucket(days)] += amt
+    rows = []
+    for k, (cs, over, b) in sorted(agg.items(), key=lambda x: x[0].lower()):
+        rows.append(R(k, len(cs), len(over), _f(sum(b, Z)), *[_f(x) if x else '' for x in b]))
+    tot = ['Total', sum(r['c'][1] for r in rows), sum(r['c'][2] for r in rows)] + _sum_cols(rows, range(3, 4 + len(BUCKETS)))
+    return _out('Saleman Credit & Aging', ctx, [('Saleman', 'l'), ('Customers', 'r'), ('Over Limit', 'r'), ('Credit', 'r')]
+                + [(f'{h} days' if h[0].isdigit() else h, 'r') for _, h in BUCKETS], rows, tot,
+                subtitle=f'Market credit on {_dmy(_upto(ctx))}, by the saleman of each bill')
+
+
+def r_over_limit(ctx):
+    dues = _dues_list(ctx)
+    names = _staff_names(ctx)
+    rows = []
+    for cid, d in dues.items():
+        a = d['acc']
+        lim = _d(a.credit_limit)
+        if lim <= 0 or d['balance'] <= lim:
+            continue
+        last = d['bills'][-1] if d['bills'] else None
+        oldest = d['bills'][0] if d['bills'] else None
+        rows.append(R(a.acc_id, a.name, a.area.name if a.area_id else '', names.get(last['staff'], '') if last else '',
+                      _f(lim), _f(d['balance']), _f(d['balance'] - lim), (d['_upto'] - oldest['date']).days if oldest else ''))
+    rows.sort(key=lambda r: -_d(r['c'][6]))
+    tot = ['Total', f'{len(rows)} customers', '', '', *_sum_cols(rows, range(4, 7)), '']
+    return _out('Customers Over Credit Limit', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Area', 'l'), ('Saleman', 'l'), ('Credit Limit', 'r'),
+                                                     ('Balance', 'r'), ('Over by', 'r'), ('Oldest bill (days)', 'r')], rows, tot,
+                subtitle=f'On {_dmy(_upto(ctx))} — only customers with a credit limit set')
+
+
+def r_outstanding_invoice(ctx):
+    """Every unpaid bill in the market, area > customer > bills."""
+    dues = _dues_list(ctx)
+    names = _staff_names(ctx)
+    rows, cur = [], None
+    n = 0
+    for cid, d in sorted(dues.items(), key=lambda x: ((x[1]['acc'].area.name if x[1]['acc'].area_id else '~').lower(), x[1]['acc'].name.lower())):
+        a = d['acc']
+        parts = _owed_parts(d, not ctx.staff)
+        if not parts:
+            continue
+        area = a.area.name if a.area_id else '(no area)'
+        if area != cur:
+            rows.append(R(area, t='g')); cur = area
+        owed = sum((p[1] for p in parts), Z)
+        rows.append(R(a.acc_id, a.name, '', '', '', '', _f(owed), t='s'))
+        for days, amt, no, day, sid in parts:
+            n += 1
+            rows.append(R('', no, _dmy(day), days if day else '', names.get(sid, '') if sid else '', '', _f(amt)))
+    tot = ['Total', f'{n} bills', '', '', '', '', _f(sum(_d(r['c'][6]) for r in rows if r['t'] is None))]
+    return _out('Market Outstanding (Invoice-wise)', ctx, [('Acc ID', 'l'), ('Invoice', 'l'), ('Date', 'l'), ('Days', 'r'), ('Saleman', 'l'),
+                                                           ('', 'l'), ('Owed', 'r')], rows, tot, subtitle=f'Unpaid bills on {_dmy(_upto(ctx))}')
+
+
+def r_dead_parties(ctx):
+    """Customers who bought before the From date but nothing in the period."""
+    from .models import Order
+    accs = _cust_accounts(ctx)
+    if ctx.areas:
+        accs = {k: v for k, v in accs.items() if v.area_id in ctx.areas}
+    in_period = set(_orders(ctx).values_list('customer_id', flat=True))
+    last = {}
+    qs = ctx.scope(Order.objects.exclude(status__in=['CANCELLED', 'REJECTED']).filter(tracking_id__startswith='S', customer_id__in=list(accs)))
+    if ctx.staff:
+        qs = qs.filter(staff_id=ctx.staff)
+    for cid, sd, ca in qs.values_list('customer_id', 'sale_date', 'created_at'):
+        d = sd or ca.date()
+        if cid not in last or d > last[cid]:
+            last[cid] = d
+    from .trade_dues import customer_dues
+    bal = {cid: d['balance'] for cid, d in customer_dues(ctx.user, customer_ids=list(accs)).items()}
+    today = _upto(ctx)
+    rows, cur = [], None
+    for cid, a in sorted(accs.items(), key=lambda x: ((x[1].area.name if x[1].area_id else '~').lower(), x[1].name.lower())):
+        if cid in in_period or cid not in last:
+            continue
+        area = a.area.name if a.area_id else '(no area)'
+        if area != cur:
+            rows.append(R(area, t='g')); cur = area
+        rows.append(R(a.acc_id, a.name, a.cell_no or '', _dmy(last[cid]), (today - last[cid]).days, _f(bal.get(cid, Z))))
+    tot = ['Total', f"{sum(1 for r in rows if r['t'] is None)} customers", '', '', '', _f(sum(_d(r['c'][5]) for r in rows if r['t'] is None))]
+    return _out('Dead Parties (no sale in the period)', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Cell', 'l'), ('Last Sale', 'l'),
+                                                             ('Days since', 'r'), ('Balance', 'r')], rows, tot,
+                subtitle=f'{ctx.period()} — customers with earlier sales but none in these dates')
+
+
+def r_customer_monthly(ctx):
+    """Month by month: what each customer was billed (Dr) and paid / returned (Cr)."""
+    accs = _cust_accounts(ctx)
+    if ctx.customer_acc:
+        accs = {ctx.customer_acc.customer_id: ctx.customer_acc}
+    elif ctx.areas:
+        accs = {k: v for k, v in accs.items() if v.area_id in ctx.areas}
+    pks = {a.pk: a for a in accs.values()}
+    opening = defaultdict(lambda: Z)
+    months = defaultdict(lambda: [Z, Z])
+    for d, no, acc, det, dr, cr, st in _ledger(ctx, upto=ctx.dto):
+        if acc.pk not in pks:
+            continue
+        if ctx.dfrom and d < ctx.dfrom:
+            opening[acc.pk] += dr - cr
+            continue
+        m = months[(acc.pk, d.year, d.month)]
+        m[0] += dr; m[1] += cr
+    rows = []
+    for pk, a in sorted(pks.items(), key=lambda x: x[1].name.lower()):
+        keys = sorted(k for k in months if k[0] == pk)
+        if not keys and not opening[pk]:
+            continue
+        rows.append(R(f'{a.acc_id}  {a.name}', t='g'))
+        bal = opening[pk]
+        rows.append(R('Opening', '', '', _f(bal), t='s'))
+        for k in keys:
+            dr, cr = months[k]
+            bal += dr - cr
+            rows.append(R(datetime.date(k[1], k[2], 1).strftime('%b %Y'), _f(dr), _f(cr), _f(bal)))
+    tot = ['Total', *_sum_cols(rows, (1, 2)), '']
+    return _out('Customer Monthly Summary', ctx, [('Month', 'l'), ('Billed (Dr)', 'r'), ('Paid / Returned (Cr)', 'r'), ('Balance', 'r')], rows, tot)
+
+
+def r_supplier_outstanding(ctx):
+    from .models import PurchaseOrder
+    from .vouchers import account_balance
+    from modules.company.models import LedgerAccount
+    pur, ret, paid = defaultdict(lambda: Z), defaultdict(lambda: Z), defaultdict(lambda: Z)
+    for po in ctx.scope(PurchaseOrder.objects.filter(status__in=['RECEIVED', 'RETURNED'])).only('supplier_id', 'status', 'total_amount', 'paid_amount'):
+        (pur if po.status == 'RECEIVED' else ret)[po.supplier_id] += _d(po.total_amount)
+        if po.status == 'RECEIVED':
+            paid[po.supplier_id] += _d(po.paid_amount)
+    rows = []
+    for a in sorted(ctx.scope(LedgerAccount.objects.filter(supplier__isnull=False)), key=lambda a: a.name.lower()):
+        bal = account_balance(a, ctx.user)
+        s = a.supplier_id
+        if not (pur[s] or ret[s] or bal):
+            continue
+        rows.append(R(a.acc_id, a.name, a.cell_no or '', _f(pur[s]), _f(ret[s]), _f(paid[s]), _f(bal)))
+    tot = ['Total', f'{len(rows)} suppliers', '', *_sum_cols(rows, range(3, 7))]
+    return _out('Supplier Outstanding Report', ctx, [('Acc ID', 'l'), ('Supplier', 'l'), ('Cell', 'l'), ('Purchases', 'r'), ('Returns', 'r'),
+                                                     ('Paid on bills', 'r'), ('Balance (to pay)', 'r')], rows, tot, subtitle='All time, balance as on today')
+
+
+def r_supplier_payments(ctx):
+    from .models import VoucherLine
+    from modules.company.models import LedgerAccount
+    sup = ctx.scope(LedgerAccount.objects.filter(supplier__isnull=False))
+    if ctx.supplier_acc:
+        sup = sup.filter(pk=ctx.supplier_acc.pk)
+    sup = {a.pk: a for a in sup}
+    qs = (ctx.scope(VoucherLine.objects.filter(account_id__in=list(sup), debit__gt=0, voucher__vtype='payment'), 'voucher__tenant')
+          .exclude(voucher__chq_status='pending').annotate(on=_vline_date()).select_related('voucher'))
+    if ctx.dfrom:
+        qs = qs.filter(on__gte=ctx.dfrom)
+    if ctx.dto:
+        qs = qs.filter(on__lte=ctx.dto)
+    lines = list(qs.order_by('on', 'voucher__voucher_no'))
+    paid_from = defaultdict(list)
+    for v_id, name in VoucherLine.objects.filter(voucher_id__in={l.voucher_id for l in lines}, credit__gt=0).values_list('voucher_id', 'account__name'):
+        paid_from[v_id].append(name)
+    rows = [R(_dmy(l.on), l.voucher.voucher_no, sup[l.account_id].acc_id, sup[l.account_id].name, ', '.join(paid_from[l.voucher_id]),
+              l.detail or l.voucher.detail or '', _f(l.debit)) for l in lines]
+    tot = ['Total', f'{len(rows)} payments', '', '', '', '', _f(sum(_d(r['c'][6]) for r in rows))]
+    return _out('Supplier Payment History', ctx, [('Date', 'l'), ('Voucher', 'l'), ('Acc ID', 'l'), ('Supplier', 'l'), ('Paid from', 'l'),
+                                                  ('Detail', 'l'), ('Amount', 'r')], rows, tot)
+
+
+# ───────────────────────── sales analysis ─────────────────────────
+
+def _line(it):
+    q, b = it.quantity or 0, it.bonus_quantity or 0
+    net = _d(it.price) * q - _d(it.discount)
+    return q, b, net, _d(it.cost_price) * (q + b)
+
+
+def _pct(pr, net):
+    return round(float(pr / net * 100), 1) if net else 0
+
+
+def _items_for(ctx):
+    qs = _items(ctx).select_related('product__category', 'order__staff')
+    if ctx.company:
+        qs = qs.filter(Q(product__stock__product__company_id=ctx.company) | Q(order__company_id=ctx.company))
+    if ctx.product:
+        qs = qs.filter(product_id=ctx.product.pk)
+    return qs
+
+
+def r_sale_category(ctx):
+    agg = defaultdict(lambda: [0, 0, Z, Z])
+    for it in _items_for(ctx):
+        p = it.product
+        a = agg[(p.category.name if p and p.category_id else '(no category)')]
+        q, b, net, cost = _line(it)
+        a[0] += q; a[1] += b; a[2] += net; a[3] += cost
+    rows = [R(k, v[0], v[1], _f(v[2]), _f(v[3]), _f(v[2] - v[3]), _pct(v[2] - v[3], v[2])) for k, v in sorted(agg.items(), key=lambda x: -x[1][2])]
+    net, pr = sum((v[2] for v in agg.values()), Z), sum((v[2] - v[3] for v in agg.values()), Z)
+    tot = ['Total', sum(r['c'][1] for r in rows), sum(r['c'][2] for r in rows), *_sum_cols(rows, (3, 4, 5)), _pct(pr, net)]
+    return _out('Category-wise Sale', ctx, [('Category', 'l'), ('Qty', 'r'), ('Bonus', 'r'), ('Net Sale', 'r'), ('Cost', 'r'), ('Profit', 'r'), ('Profit %', 'r')], rows, tot)
+
+
+def r_area_product(ctx):
+    accs = _cust_accounts(ctx)
+    agg = defaultdict(lambda: [0, 0, Z])
+    for it in _items_for(ctx):
+        a = accs.get(it.order.customer_id)
+        area = a.area.name if a and a.area_id else '(no area)'
+        p = it.product
+        q, b, net, _ = _line(it)
+        x = agg[(area, p.sku if p else '', p.product_name if p else '(deleted)')]
+        x[0] += q; x[1] += b; x[2] += net
+    rows, cur, sub = [], None, None
+
+    def close():
+        if cur is not None:
+            rows.append(R(f'{cur} total', '', sub[0], sub[1], _f(sub[2]), t='s'))
+    for (area, sku, name), v in sorted(agg.items(), key=lambda x: (x[0][0].lower(), x[0][2].lower())):
+        if area != cur:
+            close()
+            rows.append(R(area, t='g')); cur, sub = area, [0, 0, Z]
+        rows.append(R(sku, name, v[0], v[1], _f(v[2])))
+        sub[0] += v[0]; sub[1] += v[1]; sub[2] += v[2]
+    close()
+    tot = ['Total', '', sum(r['c'][2] for r in rows if r['t'] is None), sum(r['c'][3] for r in rows if r['t'] is None),
+           _f(sum(_d(r['c'][4]) for r in rows if r['t'] is None))]
+    return _out('Area-wise Product Sale', ctx, [('PID', 'l'), ('Product', 'l'), ('Qty', 'r'), ('Bonus', 'r'), ('Net Sale', 'r')], rows, tot,
+                subtitle=ctx.period() + (f' · {ctx.company_name}' if ctx.company_name else ''))
+
+
+def r_company_monthly(ctx):
+    agg = defaultdict(lambda: defaultdict(lambda: Z))
+    months = set()
+    for it in _items_for(ctx):
+        d = _odate(it.order)
+        m = (d.year, d.month)
+        months.add(m)
+        agg[(_company(it.product) if it.product else '') or '(No company)'][m] += _line(it)[2]
+    months = sorted(months)[-12:]
+    rows = []
+    for k in sorted(agg, key=str.lower):
+        vals = [agg[k].get(m, Z) for m in months]
+        rows.append(R(k, *[_f(v) if v else '' for v in vals], _f(sum(vals, Z))))
+    tot = ['Total', *_sum_cols(rows, range(1, len(months) + 2))]
+    return _out('Company-wise Monthly Sale', ctx, [('Company', 'l')] + [(datetime.date(y, m, 1).strftime('%b %y'), 'r') for y, m in months] + [('Total', 'r')],
+                rows, tot, subtitle=ctx.period() + (' (last 12 months shown)' if len(agg) and len(months) == 12 else ''))
+
+
+def r_product_customer(ctx):
+    accs = _cust_accounts(ctx)
+    agg = defaultdict(lambda: [0, 0, Z])
+    for it in _items_for(ctx):
+        p = it.product
+        a = accs.get(it.order.customer_id)
+        k = (f"{p.sku if p else ''} {p.product_name if p else '(deleted)'}", a.acc_id if a else '', a.name if a else (it.order.customer_name or 'Cash Customer'),
+             a.area.name if a and a.area_id else '')
+        q, b, net, _ = _line(it)
+        x = agg[k]; x[0] += q; x[1] += b; x[2] += net
+    rows, cur = [], None
+    for k, v in sorted(agg.items(), key=lambda x: (x[0][0].lower(), -x[1][0])):
+        if k[0] != cur:
+            rows.append(R(k[0], t='g')); cur = k[0]
+        rows.append(R(k[1], k[2], k[3], v[0], v[1], _f(v[2])))
+    tot = ['Total', '', '', sum(r['c'][3] for r in rows if r['t'] is None), sum(r['c'][4] for r in rows if r['t'] is None),
+           _f(sum(_d(r['c'][5]) for r in rows if r['t'] is None))]
+    return _out('Product & Customer Sale', ctx, [('Acc ID', 'l'), ('Customer', 'l'), ('Area', 'l'), ('Qty', 'r'), ('Bonus', 'r'), ('Net Sale', 'r')], rows, tot,
+                subtitle=ctx.period() + (f' · {ctx.product.product_name}' if ctx.product else ''))
+
+
+def r_saleman_company_profit(ctx):
+    agg = defaultdict(lambda: [Z, Z])
+    for it in _items_for(ctx):
+        o = it.order
+        _, _, net, cost = _line(it)
+        x = agg[(o.staff.name if o.staff_id else '(none)', (_company(it.product) if it.product else '') or '(No company)')]
+        x[0] += net; x[1] += cost
+    rows, cur = [], None
+    for (sm, co), (net, cost) in sorted(agg.items(), key=lambda x: (x[0][0].lower(), x[0][1].lower())):
+        if sm != cur:
+            if cur is not None:
+                rows.append(_sub(rows, cur))
+            rows.append(R(sm, t='g')); cur = sm
+        r = R(co, _f(net), _f(cost), _f(net - cost), _pct(net - cost, net)); r['_g'] = sm
+        rows.append(r)
+    if cur is not None:
+        rows.append(_sub(rows, cur))
+    for r in rows:
+        r.pop('_g', None)
+    net = sum((v[0] for v in agg.values()), Z); pr = sum((v[0] - v[1] for v in agg.values()), Z)
+    tot = ['Total', *_sum_cols(rows, (1, 2, 3)), _pct(pr, net)]
+    return _out('Saleman Profit Company-wise', ctx, [('Company', 'l'), ('Net Sale', 'r'), ('Cost', 'r'), ('Profit', 'r'), ('Profit %', 'r')], rows, tot)
+
+
+def _sub(rows, g):
+    mine = [r for r in rows if r.get('_g') == g]
+    net = sum(_d(r['c'][1]) for r in mine); pr = sum(_d(r['c'][3]) for r in mine)
+    return R(f'{g} total', _f(net), _f(sum(_d(r['c'][2]) for r in mine)), _f(pr), _pct(pr, net), t='s')
+
+
+def r_saleman_invoice_count(ctx):
+    agg = defaultdict(lambda: [set(), set(), Z])
+    for it in _items_for(ctx):
+        o = it.order
+        x = agg[(o.staff.name if o.staff_id else '(none)', (_company(it.product) if it.product else '') or '(No company)')]
+        x[0].add(o.id); x[1].add(o.customer_id); x[2] += _line(it)[2]
+    rows, cur = [], None
+    for (sm, co), (inv, cust, net) in sorted(agg.items(), key=lambda x: (x[0][0].lower(), x[0][1].lower())):
+        if sm != cur:
+            rows.append(R(sm, t='g')); cur = sm
+        rows.append(R(co, len(inv), len(cust), _f(net), _f(net / len(inv)) if inv else 0))
+    tot = ['Total', sum(r['c'][1] for r in rows if r['t'] is None), '', _f(sum(_d(r['c'][3]) for r in rows if r['t'] is None)), '']
+    return _out('Saleman Invoices Count Company-wise', ctx, [('Company', 'l'), ('Invoices', 'r'), ('Shops', 'r'), ('Net Sale', 'r'), ('Avg. Bill', 'r')], rows, tot)
+
+
+def r_saleman_daily(ctx):
+    agg = defaultdict(lambda: [0, set(), Z, Z])
+    for o in _orders(ctx).select_related('staff'):
+        x = agg[(o.staff.name if o.staff_id else '(none)', _odate(o))]
+        x[0] += 1; x[1].add(o.customer_id); x[2] += _d(o.total_amount)
+        x[3] += _d(o.paid_at_sale if o.paid_at_sale is not None else o.amount_paid)
+    rows, cur = [], None
+    for (sm, d), (n, shops, net, cash) in sorted(agg.items(), key=lambda x: (x[0][0].lower(), x[0][1])):
+        if sm != cur:
+            rows.append(R(sm, t='g')); cur = sm
+        rows.append(R(_dmy(d), n, len(shops), _f(net), _f(cash), _f(net - cash)))
+    tot = ['Total', sum(r['c'][1] for r in rows if r['t'] is None), '', *_sum_cols(rows, (3, 4, 5))]
+    return _out('Saleman-wise Daily Sale Summary', ctx, [('Date', 'l'), ('Invoices', 'r'), ('Shops', 'r'), ('Net Sale', 'r'), ('Cash at Sale', 'r'), ('Credit', 'r')], rows, tot)
+
+
+def r_sale_return_saleman(ctx):
+    agg = defaultdict(lambda: [0, Z, 0, Z, Z])
+    for o in _orders(ctx).select_related('staff'):
+        x = agg[o.staff.name if o.staff_id else '(none)']
+        x[0] += 1; x[1] += _d(o.total_amount)
+    for r in _returns(ctx):
+        x = agg[r.staff.name if r.staff_id else '(none)']
+        x[2] += 1; x[3] += _d(r.net_amount) - _d(r.less_amount); x[4] += _d(r.cash_returned)
+    rows = [R(k, v[0], _f(v[1]), v[2], _f(v[3]), _f(v[1] - v[3]), round(float(v[3] / v[1] * 100), 1) if v[1] else 0)
+            for k, v in sorted(agg.items(), key=lambda x: x[0].lower())]
+    s, rt = sum((v[1] for v in agg.values()), Z), sum((v[3] for v in agg.values()), Z)
+    tot = ['Total', sum(r['c'][1] for r in rows), _f(s), sum(r['c'][3] for r in rows), _f(rt), _f(s - rt), round(float(rt / s * 100), 1) if s else 0]
+    return _out('Sales & Return Summary (Saleman-wise)', ctx, [('Saleman', 'l'), ('Invoices', 'r'), ('Sale', 'r'), ('Returns', 'r'), ('Return Amt', 'r'),
+                                                              ('Net Sale', 'r'), ('Return %', 'r')], rows, tot)
+
+
+# ───────────────────────── inventory ─────────────────────────
+
+def _moves(ctx, d1, d2):
+    """{product id: [in, out]} of stock moved between d1 and d2 (either may be None)."""
+    from .models import PurchaseOrder, PurchaseOrderItem, OrderItem, Order, TradeSaleReturn, TradeSaleReturnItem, DamageStock, DamageStockItem
+    from modules.products.models import Product
+    sp_to_p = dict(ctx.scope(Product.objects.filter(stock__product__isnull=False)).values_list('stock__product_id', 'id'))
+    mv = defaultdict(lambda: [0, 0, 0, 0, 0, 0])   # purchased, pur.return, sold, sale return, adj in, adj out
+    pi = PurchaseOrderItem.objects.filter(purchase_order__in=ctx.scope(PurchaseOrder.objects.filter(status__in=['RECEIVED', 'RETURNED'])))
+    if d1:
+        pi = pi.filter(purchase_order__order_date__date__gte=d1)
+    if d2:
+        pi = pi.filter(purchase_order__order_date__date__lte=d2)
+    for sp_id, st, q, b in pi.values_list('product_id', 'purchase_order__status', 'quantity', 'bonus_quantity'):
+        pid = sp_to_p.get(sp_id)
+        if pid:
+            mv[pid][0 if st == 'RECEIVED' else 1] += (q or 0) + (b or 0)
+    oq = ctx.scope(Order.objects.exclude(status__in=['CANCELLED', 'REJECTED']).filter(tracking_id__startswith='S'))
+    if d1:
+        oq = oq.filter(Q(sale_date__gte=d1) | Q(sale_date__isnull=True, created_at__date__gte=d1))
+    if d2:
+        oq = oq.filter(Q(sale_date__lte=d2) | Q(sale_date__isnull=True, created_at__date__lte=d2))
+    for pid, q, b in OrderItem.objects.filter(order__in=oq).values_list('product_id', 'quantity', 'bonus_quantity'):
+        mv[pid][2] += (q or 0) + (b or 0)
+    rq = ctx.scope(TradeSaleReturn.objects.all())
+    if d1:
+        rq = rq.filter(return_date__gte=d1)
+    if d2:
+        rq = rq.filter(return_date__lte=d2)
+    for pid, q, b in TradeSaleReturnItem.objects.filter(sale_return__in=rq).values_list('product_id', 'quantity', 'bonus_quantity'):
+        mv[pid][3] += (q or 0) + (b or 0)
+    dq = DamageStockItem.objects.filter(damage__in=ctx.scope(DamageStock.objects.all()))
+    if d1:
+        dq = dq.filter(damage__date__gte=d1)
+    if d2:
+        dq = dq.filter(damage__date__lte=d2)
+    for pid, kind, q in dq.values_list('product_id', 'damage__kind', 'qty'):
+        mv[pid][4 if kind in ('less', 'oadd', 'sexc') else 5] += q
+    return mv
+
+
+def _net(m):
+    return m[0] - m[1] - m[2] + m[3] + m[4] - m[5]
+
+
+def _co_products(ctx):
+    ps = _products(ctx)
+    if ctx.company:
+        ps = ps.filter(stock__product__company_id=ctx.company)
+    return sorted(ps, key=lambda p: (_company(p).lower(), p.product_name.lower()))
+
+
+def r_stock_movement(ctx):
+    """Opening + purchased − returned − sold + sale returns ± adjustments = closing."""
+    today = datetime.date.today()
+    dfrom = ctx.dfrom or datetime.date(2000, 1, 1)
+    dto = min(ctx.dto or today, today)
+    period = _moves(ctx, dfrom, dto)
+    after = _moves(ctx, dto + datetime.timedelta(days=1), None)
+    rows, cur = [], None
+    for p in _co_products(ctx):
+        m = period.get(p.id, [0] * 6)
+        now = int(p.total_quantity or 0)
+        close = now - _net(after.get(p.id, [0] * 6))
+        opening = close - _net(m)
+        if not any(m) and not close and not opening:
+            continue
+        c = _company(p) or '(No company)'
+        if c != cur:
+            rows.append(R(c, t='g')); cur = c
+        rows.append(R(p.sku or '', p.product_name, opening, m[0], m[1], m[2], m[3], m[4] - m[5], close,
+                      _f(_d(p.cost_price) * close)))
+    tot = ['Total', f"{sum(1 for r in rows if r['t'] is None)} products"] + [sum(r['c'][i] for r in rows if r['t'] is None) for i in range(2, 9)] \
+        + [_f(sum(_d(r['c'][9]) for r in rows if r['t'] is None))]
+    return _out('Inventory Trans & Stock Summary', ctx, [('PID', 'l'), ('Product', 'l'), ('Opening', 'r'), ('Purchased', 'r'), ('Pur.Ret', 'r'),
+                                                         ('Sold', 'r'), ('Sale Ret', 'r'), ('Adjust ±', 'r'), ('Closing', 'r'), ('Value (pur)', 'r')], rows, tot,
+                subtitle=f'From {_dmy(dfrom) if ctx.dfrom else "the start"} To {_dmy(dto)}' + (f' · {ctx.company_name}' if ctx.company_name else ''))
+
+
+def r_sale_stock(ctx):
+    agg = defaultdict(lambda: [0, 0, Z, Z])
+    for it in _items_for(ctx):
+        q, b, net, cost = _line(it)
+        x = agg[it.product_id]; x[0] += q; x[1] += b; x[2] += net; x[3] += cost
+    rows, cur = [], None
+    for p in _co_products(ctx):
+        s = agg.get(p.id)
+        stock = int(p.total_quantity or 0)
+        if not s and not stock:
+            continue
+        s = s or [0, 0, Z, Z]
+        c = _company(p) or '(No company)'
+        if c != cur:
+            rows.append(R(c, t='g')); cur = c
+        rows.append(R(p.sku or '', p.product_name, s[0], s[1], _f(s[2]), _f(s[2] - s[3]), stock, _f(_d(p.selling_price) * stock)))
+    tot = ['Total', ''] + [sum(r['c'][i] for r in rows if r['t'] is None) for i in (2, 3)] + _sum_cols(rows, (4, 5)) \
+        + [sum(r['c'][6] for r in rows if r['t'] is None)] + _sum_cols(rows, (7,))
+    return _out('Sales & Stock Summary', ctx, [('PID', 'l'), ('Product', 'l'), ('Sold', 'r'), ('Bonus', 'r'), ('Net Sale', 'r'), ('Profit', 'r'),
+                                               ('Stock Now', 'r'), ('Stock Value (TP)', 'r')], rows, tot,
+                subtitle=ctx.period() + (f' · {ctx.company_name}' if ctx.company_name else ''))
+
+
+def r_company_sale_stock(ctx):
+    sale = defaultdict(lambda: [Z, Z])
+    for it in _items(ctx):
+        _, _, net, cost = _line(it)
+        x = sale[(_company(it.product) if it.product else '') or '(No company)']; x[0] += net; x[1] += cost
+    stock = defaultdict(lambda: [0, Z, Z])
+    for p in _products(ctx).filter(total_quantity__gt=0):
+        q = int(p.total_quantity or 0)
+        x = stock[_company(p) or '(No company)']; x[0] += q; x[1] += _d(p.cost_price) * q; x[2] += _d(p.selling_price) * q
+    rows = []
+    for k in sorted(set(sale) | set(stock), key=str.lower):
+        s, st = sale.get(k, [Z, Z]), stock.get(k, [0, Z, Z])
+        rows.append(R(k, _f(s[0]), _f(s[0] - s[1]), _pct(s[0] - s[1], s[0]), st[0], _f(st[1]), _f(st[2])))
+    tot = ['Total', *_sum_cols(rows, (1, 2)), '', sum(r['c'][4] for r in rows), *_sum_cols(rows, (5, 6))]
+    return _out('Company-wise Sale & Stock', ctx, [('Company', 'l'), ('Net Sale', 'r'), ('Profit', 'r'), ('Profit %', 'r'), ('Stock Qty', 'r'),
+                                                   ('Stock (pur)', 'r'), ('Stock (TP)', 'r')], rows, tot,
+                subtitle=f'Sale {ctx.period()} · stock as on today')
+
+
+def r_last_sale(ctx):
+    """Products in stock that have not sold since the From date (or ever)."""
+    from .models import Order, OrderItem
+    last = {}
+    for pid, sd, ca in OrderItem.objects.filter(order__in=ctx.scope(Order.objects.exclude(status__in=['CANCELLED', 'REJECTED']).filter(tracking_id__startswith='S'))) \
+            .values_list('product_id', 'order__sale_date', 'order__created_at'):
+        d = sd or ca.date()
+        if pid not in last or d > last[pid]:
+            last[pid] = d
+    since = ctx.dfrom or (datetime.date.today() - datetime.timedelta(days=60))
+    today = datetime.date.today()
+    rows, cur = [], None
+    for p in _co_products(ctx):
+        q = int(p.total_quantity or 0)
+        ls = last.get(p.id)
+        if q <= 0 or (ls and ls >= since):
+            continue
+        c = _company(p) or '(No company)'
+        if c != cur:
+            rows.append(R(c, t='g')); cur = c
+        rows.append(R(p.sku or '', p.product_name, _dmy(ls) if ls else 'Never', (today - ls).days if ls else '', q, _f(_d(p.cost_price) * q)))
+    tot = ['Total', f"{sum(1 for r in rows if r['t'] is None)} products", '', '', sum(r['c'][4] for r in rows if r['t'] is None),
+           _f(sum(_d(r['c'][5]) for r in rows if r['t'] is None))]
+    return _out('Last Sale Detection (slow / dead stock)', ctx, [('PID', 'l'), ('Product', 'l'), ('Last Sold', 'l'), ('Days', 'r'), ('Stock', 'r'), ('Value (pur)', 'r')],
+                rows, tot, subtitle=f'In stock but not sold since {_dmy(since)}' + (f' · {ctx.company_name}' if ctx.company_name else ''))
+
+
+# ───────────────────────── prints ─────────────────────────
+
+def _price_rows(ctx, cost):
+    rows, cur = [], None
+    for p in _co_products(ctx):
+        if p.status not in (None, '', 'ACTIVE', 'active') and not p.total_quantity:
+            continue
+        c = _company(p) or '(No company)'
+        if c != cur:
+            rows.append(R(c, t='g')); cur = c
+        tp, rt = _d(p.selling_price), _d(p.original_price)
+        cells = [p.sku or '', p.product_name, p.carton_qty or '', _f(tp), _f(rt), round(float((1 - tp / rt) * 100), 1) if rt > 0 and tp > 0 else '']
+        if cost:
+            cells.insert(3, _f(p.cost_price))
+        rows.append(R(*cells))
+    return rows
+
+
+def r_price_list(ctx):
+    rows = _price_rows(ctx, False)
+    return _out('Price List', ctx, [('PID', 'l'), ('Product', 'l'), ('Carton', 'r'), ('T.P', 'r'), ('Retail', 'r'), ('Disc %', 'r')], rows, None,
+                subtitle=f'As on {_dmy(datetime.date.today())}' + (f' · {ctx.company_name}' if ctx.company_name else ''))
+
+
+def r_price_list_cost(ctx):
+    rows = _price_rows(ctx, True)
+    return _out('Price List with Pur.Rate', ctx, [('PID', 'l'), ('Product', 'l'), ('Carton', 'r'), ('Pur.Rate', 'r'), ('T.P', 'r'), ('Retail', 'r'), ('Disc %', 'r')],
+                rows, None, subtitle=f'As on {_dmy(datetime.date.today())}' + (f' · {ctx.company_name}' if ctx.company_name else ''))
+
+
+def r_order_form(ctx):
+    rows, cur = [], None
+    for p in _co_products(ctx):
+        if not p.total_quantity:
+            continue
+        c = _company(p) or '(No company)'
+        if c != cur:
+            rows.append(R(c, t='g')); cur = c
+        rows.append(R(p.sku or '', p.product_name, int(p.total_quantity or 0), _f(p.selling_price), '', '', ''))
+    return _out('Order Form', ctx, [('PID', 'l'), ('Product', 'l'), ('Stock', 'r'), ('T.P', 'r'), ('Qty', 'l'), ('Bonus', 'l'), ('Remarks', 'l')], rows, None,
+                subtitle='Shop: ______________________   Date: ____________   Booker: ______________' + (f'   ({ctx.company_name})' if ctx.company_name else ''))

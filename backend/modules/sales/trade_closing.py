@@ -578,3 +578,84 @@ def dashboard_figures(request):
     }
     cache.set(key, data, 60)
     return Response(data)
+
+
+@api_view(['GET'])
+@permission_classes([permissions.IsAdminUser])
+def dashboard_period(request):
+    """Dashboard for a period (date_from / date_to, default today): sale, profit, returns,
+    recovery, expenses, purchases, a day-by-day sale series, top 10 products, top suppliers,
+    stock value and low stock count, customers over their credit limit. Cached a minute."""
+    from .trade_perms import allowed
+    if not allowed(request.user, 'rpt_balance_sheet.print'):
+        return Response({'allowed': False})
+    today = datetime.date.today()
+    ctx = Ctx(request)
+    ctx.dfrom = ctx.dfrom or today
+    ctx.dto = ctx.dto or today
+    if ctx.dfrom > ctx.dto:
+        ctx.dfrom, ctx.dto = ctx.dto, ctx.dfrom
+    ctx.staff = None; ctx.areas = []
+    key = f'trade_dash_period:{getattr(request.user, "tenant_id", None) or request.user.pk}:{ctx.dfrom}:{ctx.dto}'
+    if request.query_params.get('fresh') != '1':
+        hit = cache.get(key)
+        if hit:
+            return Response(hit)
+    from .models import OrderItem, PurchaseOrder, Voucher, VoucherLine
+    from .trade_reports import _odate, _orders, _products, _returns, _sup
+    from .trade_dues import customer_dues
+    days = defaultdict(lambda: [Z, Z, 0])   # net sale, profit, bills
+    prods = defaultdict(lambda: [Z, 0])
+    orders = list(_orders(ctx).only('id', 'sale_date', 'created_at', 'total_amount'))
+    by_id = {o.id: o for o in orders}
+    for o in orders:
+        days[_odate(o)][2] += 1
+    for oid, pid, name, q, b, price, disc, cost in OrderItem.objects.filter(order_id__in=list(by_id)).values_list(
+            'order_id', 'product_id', 'product__product_name', 'quantity', 'bonus_quantity', 'price', 'discount', 'cost_price'):
+        net = _d(price) * (q or 0) - _d(disc)
+        d = days[_odate(by_id[oid])]
+        d[0] += net; d[1] += net - _d(cost) * ((q or 0) + (b or 0))
+        p = prods[name or '(deleted)']; p[0] += net; p[1] += q or 0
+    returns = sum((_d(r.net_amount) - _d(r.less_amount) for r in _returns(ctx)), Z)
+    sale = sum((v[0] for v in days.values()), Z)
+    profit = sum((v[1] for v in days.values()), Z)
+
+    def vsum(vtype, side):
+        qs = VoucherLine.objects.filter(voucher__in=ctx.scope(Voucher.objects.filter(vtype=vtype, date__gte=ctx.dfrom, date__lte=ctx.dto))
+                                        .exclude(chq_status='pending'), **{f'{side}__gt': 0})
+        return sum((_d(x) for x in qs.values_list(side, flat=True)), Z)
+    sup = defaultdict(lambda: Z)
+    purchases = Z
+    for po in ctx.scope(PurchaseOrder.objects.filter(purchase_number__startswith='P', status='RECEIVED',
+                                                     order_date__date__gte=ctx.dfrom, order_date__date__lte=ctx.dto)).select_related('supplier__ledger_account'):
+        sup[_sup(po) or '(no supplier)'] += _d(po.total_amount); purchases += _d(po.total_amount)
+    stock_tp = stock_pur = Z
+    low = 0
+    for p in _products(ctx).select_related(None).only('total_quantity', 'selling_price', 'cost_price', 'min_count'):
+        q = int(p.total_quantity or 0)
+        if q > 0:
+            stock_tp += _d(p.selling_price) * q; stock_pur += _d(p.cost_price) * q
+        if (p.min_count or 0) > 0 and q <= p.min_count:
+            low += 1
+    over = 0
+    for d in customer_dues(request.user, upto=today).values():
+        lim = _d(d['acc'].credit_limit)
+        if lim > 0 and d['balance'] > lim:
+            over += 1
+    span = []
+    day = ctx.dfrom
+    while day <= ctx.dto and len(span) < 400:
+        v = days.get(day, [Z, Z, 0])
+        span.append({'date': day.isoformat(), 'sale': _f(v[0]), 'profit': _f(v[1]), 'bills': v[2]})
+        day += datetime.timedelta(days=1)
+    data = {
+        'allowed': True, 'date_from': ctx.dfrom.isoformat(), 'date_to': ctx.dto.isoformat(),
+        'sale': _f(sale), 'bills': len(orders), 'profit': _f(profit), 'returns': _f(returns),
+        'recovery': _f(vsum('receipt', 'credit')), 'expenses': _f(vsum('expense', 'debit')), 'purchases': _f(purchases),
+        'stock_tp': _f(stock_tp), 'stock_pur': _f(stock_pur), 'low_stock': low, 'over_limit': over,
+        'by_date': span,
+        'top_products': [{'name': k, 'sale': _f(v[0]), 'qty': v[1]} for k, v in sorted(prods.items(), key=lambda x: -x[1][0])[:10]],
+        'top_suppliers': [{'name': k, 'amount': _f(v)} for k, v in sorted(sup.items(), key=lambda x: -x[1])[:10]],
+    }
+    cache.set(key, data, 60)
+    return Response(data)

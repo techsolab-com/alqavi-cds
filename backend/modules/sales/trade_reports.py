@@ -1961,9 +1961,51 @@ CATEGORIES = [
         None,
         ('saleman_profit', 'Saleman-wise Sale and Profit', [F_D, F_S, F_A], 'rpt_profit_loss'),
     ]),
+    ('409', '409-Account (Ledgers / Aging / Outstanding)', [
+        ('customer_ledger', 'Customer Ledger', [F_D, 'find:customer'], 'rpt_ledger'),
+        ('customer_detail_ledger', 'Customer Detailed Ledger (with bill items)', [F_D, 'find:customer'], 'rpt_ledger'),
+        ('supplier_ledger', 'Supplier Ledger', [F_D, 'find:supplier'], 'rpt_ledger'),
+        ('customer_monthly', 'Customer Monthly Summary', [F_D, F_A, 'find?:customer'], 'rpt_ledger'),
+        None,
+        ('receivable_aging', 'Receivable Aging (Customer-wise)', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('saleman_aging', 'Saleman Credit & Aging', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('over_limit', 'Customers Over Credit Limit', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('outstanding_invoice', 'Market Outstanding (Invoice-wise)', [F_D, F_S, F_A], 'rpt_account_balances'),
+        ('dead_parties', 'Dead Parties (no sale in the dates)', [F_D, F_S, F_A], 'rpt_account_balances'),
+        None,
+        ('payable_aging', 'Payable Aging (Supplier-wise)', [F_D], 'rpt_account_balances'),
+        ('supplier_outstanding', 'Supplier Outstanding Report', [], 'rpt_account_balances'),
+        ('supplier_payments', 'Supplier Payment History', [F_D, 'find?:supplier'], 'rpt_journal'),
+    ]),
+    ('410', '410-Sales Analysis', [
+        ('sale_category', 'Category-wise Sale & Profit', [F_D, F_S, F_A, 'find?:company'], 'rpt_product_sale'),
+        ('area_product', 'Area-wise Product Sale', [F_D, F_S, F_A, 'find?:company'], 'rpt_sale_area'),
+        ('company_monthly', 'Company-wise Monthly Sale', [F_D, F_S, F_A], 'rpt_sale_company'),
+        ('product_customer', 'Product & Customer Sale', [F_D, F_S, F_A, 'find?:product'], 'rpt_product_sale'),
+        None,
+        ('saleman_daily', 'Saleman-wise Daily Sale Summary', [F_D, F_S, F_A], 'rpt_sale_saleman'),
+        ('sale_return_saleman', 'Sales & Return Summary (Saleman-wise)', [F_D, F_S], 'rpt_sale_saleman'),
+        ('saleman_company_profit', 'Saleman Profit Company-wise', [F_D, F_S, 'find?:company'], 'rpt_product_sale'),
+        ('saleman_invoice_count', 'Saleman Invoices Count Company-wise', [F_D, F_S, 'find?:company'], 'rpt_sale_saleman'),
+    ]),
+    ('411', '411-Inventory / Prints', [
+        ('stock_movement', 'Inventory Trans & Stock Summary (Opening / In / Out / Closing)', [F_D, 'find?:company'], 'rpt_stock_position'),
+        ('sale_stock', 'Sales & Stock Summary (Product-wise)', [F_D, F_S, F_A, 'find?:company'], 'rpt_stock_position'),
+        ('company_sale_stock', 'Company-wise Sale & Stock', [F_D], 'rpt_stock_summary'),
+        ('last_sale', 'Last Sale Detection (not sold since From date)', [F_D, 'find?:company'], 'rpt_stock_position'),
+        None,
+        ('price_list', 'Price List (T.P / Retail)', ['find?:company'], 'rpt_stock_no_pur_rate'),
+        ('price_list_cost', 'Price List with Pur.Rate', ['find?:company'], 'rpt_stock_pur_rate'),
+        ('order_form', 'Order Form (for bookers)', ['find?:company'], 'rpt_stock_taking'),
+    ]),
 ]
 from .trade_closing import (r_business_summary, r_credit_company, r_credit_company_detail, r_credit_saleman, r_daily_cash_flow, r_load_sheet,  # noqa: E402
                             r_return_summary, r_saleman_day_closing, r_saleman_profit)
+from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sale_stock, r_customer_detail_ledger, r_customer_ledger,  # noqa: E402,F401
+                                 r_customer_monthly, r_dead_parties, r_last_sale, r_order_form, r_outstanding_invoice, r_over_limit,
+                                 r_payable_aging, r_price_list, r_price_list_cost, r_product_customer, r_receivable_aging, r_sale_category,
+                                 r_sale_return_saleman, r_sale_stock, r_saleman_aging, r_saleman_company_profit, r_saleman_daily,
+                                 r_saleman_invoice_count, r_stock_movement, r_supplier_ledger, r_supplier_outstanding, r_supplier_payments)
 _EXTRA = {
     'po_date': _mk_pur('K', 'date'), 'po_invoice': _mk_pur('K', 'invoice'), 'po_supplier': _mk_pur('K', 'supplier'),
     'pur_date': _mk_pur('P', 'date'), 'pur_invoice': _mk_pur('P', 'invoice'), 'pur_product': _mk_pur('P', 'product'), 'pur_supplier': _mk_pur('P', 'supplier'),

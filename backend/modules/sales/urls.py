@@ -16,7 +16,7 @@ from .invoice_share import public_invoice
 from .trade_perms import my_permissions, permission_users, permission_user
 from .trade_reports import report_catalog, report_run
 from .trade_dues import late_bills
-from .trade_closing import dashboard_figures
+from .trade_closing import dashboard_figures, dashboard_period
 from . import trade_business as tbz
 from . import trade_booker as tb
 from .reports import (
@@ -61,6 +61,7 @@ urlpatterns = [
     path('trade-reports/catalog/', report_catalog, name='trade-report-catalog'),
     path('trade-reports/run/', report_run, name='trade-report-run'),
     path('trade-reports/dashboard/', dashboard_figures, name='trade-report-dashboard'),
+    path('trade-reports/dashboard_period/', dashboard_period, name='trade-report-dashboard-period'),
     path('trade-business/position/', tbz.position),
     path('trade-business/credit/', tbz.credit),
     path('trade-business/stock/', tbz.stock),
