@@ -40,6 +40,7 @@ const MENUS: Menu[] = [
     { title: 'File', items: [
         { label: 'Sale Man', href: '/admin/trade/staff' },
         { label: 'Salesman Targets & Salary', href: '/admin/trade/targets' },
+        { label: 'Staff Attendance', href: '/admin/trade/attendance' },
         SEP,
         { label: 'Import from Excel (products / customers)', href: '/admin/trade/import' },
         SEP,
@@ -70,6 +71,9 @@ const MENUS: Menu[] = [
         { label: 'Sale and Sale Return Records', href: '/admin/trade/sale-records' },
         SEP,
         { label: 'Sale Return', href: '/admin/trade/sale-return' },
+        SEP,
+        { label: 'Delivery (boy, delivered / returned)', href: '/admin/trade/delivery' },
+        rp('413', 'delivery_report', 'Delivery Report'),
         SEP,
         { label: 'Schemes & Discounts', href: '/admin/trade/schemes' },
         rp('413', 'quotation_list', 'Quotation List'),
@@ -187,6 +191,9 @@ const MENUS: Menu[] = [
             SEP,
             rp('413', 'target_achievement', 'Target vs Achievement'),
             rp('413', 'salary_sheet', 'Salary & Commission Sheet'),
+            SEP,
+            rp('413', 'delivery_report', 'Delivery Report (boy, shop, returned, profit, salary)'),
+            rp('413', 'attendance', 'Staff Attendance & Salary'),
         ] },
         { label: 'Profit Loss Reports', sub: true, children: [
             rp('412', 'monthly_pl', 'Monthly Profit Loss - Summary'),

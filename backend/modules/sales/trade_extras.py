@@ -493,3 +493,154 @@ class TradeTargetViewSet(viewsets.ViewSet):
                 s.basic_salary, s.commission_pct = sal or None, com or None
                 s.save(update_fields=['basic_salary', 'commission_pct'])
         return Response({'saved': len(rows), 'month': m})
+
+
+# ───────────────────────── Delivery (who took the goods, delivered / returned) ─────────────────────────
+
+def _delivery_rows(user, orders):
+    """Each bill with its delivery boy, shop and what came back on Sale Returns."""
+    from modules.company.models import LedgerAccount
+    from .models import OrderItem, TradeSaleReturn, TradeSaleReturnItem
+    orders = list(orders)
+    ids = [o.id for o in orders]
+    accs = {a.customer_id: a for a in scope_to_tenant(user, LedgerAccount.objects.filter(customer__isnull=False), 'tenant').select_related('area')}
+    pcs = {}
+    for oid, q, b in OrderItem.objects.filter(order_id__in=ids).values_list('order_id', 'quantity', 'bonus_quantity'):
+        pcs[oid] = pcs.get(oid, 0) + (q or 0) + (b or 0)
+    back = {}
+    for r in TradeSaleReturn.objects.filter(order_id__in=ids).exclude(kind='legacy'):
+        x = back.setdefault(r.order_id, [Z, 0, []])
+        x[0] += r.net_amount or Z
+        x[2].append(r.return_no)
+    for oid, q, b in TradeSaleReturnItem.objects.filter(sale_return__order_id__in=ids).exclude(sale_return__kind='legacy') \
+            .values_list('sale_return__order_id', 'quantity', 'bonus_quantity'):
+        back.setdefault(oid, [Z, 0, []])[1] += (q or 0) + (b or 0)
+    out = []
+    for o in orders:
+        a = accs.get(o.customer_id)
+        ret = back.get(o.id, [Z, 0, []])
+        sent = pcs.get(o.id, 0)
+        if ret[1] and ret[1] >= sent:
+            state = 'Returned'
+        elif ret[1]:
+            state = 'Part returned'
+        elif o.delivery_status == 'delivered':
+            state = 'Delivered'
+        elif o.delivery_status == 'not_delivered':
+            state = 'Not delivered'
+        else:
+            state = 'Sent'
+        out.append({'id': str(o.id), 'invoice': o.tracking_id, 'date': o.sale_date or o.created_at.date(),
+                    'acc_id': a.acc_id if a else '', 'shop': a.name if a else o.customer_name,
+                    'area': a.area.name if (a and a.area_id) else '', 'pcs': sent, 'amount': f'{o.total_amount or 0:.2f}',
+                    'staff': o.delivery_staff_id, 'boy': o.delivery_staff.name if o.delivery_staff_id else '',
+                    'saleman': o.staff.name if o.staff_id else '', 'status': o.delivery_status, 'state': state,
+                    'ret_pcs': ret[1], 'ret_amount': f'{ret[0]:.2f}', 'returns': ', '.join(ret[2])})
+    return out
+
+
+class TradeDeliveryViewSet(viewsets.ViewSet):
+    """Bills by delivery boy and day: set the boy, mark delivered / not delivered."""
+    permission_classes = [permissions.IsAdminUser]
+
+    def _orders(self):
+        from .models import Order
+        return scope_to_tenant(self.request.user, Order.objects.filter(tracking_id__startswith='S')
+                               .exclude(status__in=['CANCELLED', 'REJECTED']), 'tenant')
+
+    def list(self, request):
+        q = request.query_params
+        d1 = _date(q.get('date_from'), datetime.date.today())
+        d2 = _date(q.get('date_to'), d1)
+        if not d1 or not d2:
+            return _bad('Invalid date.')
+        qs = self._orders().filter(Q(sale_date__gte=d1) | Q(sale_date__isnull=True, created_at__date__gte=d1)) \
+            .filter(Q(sale_date__lte=d2) | Q(sale_date__isnull=True, created_at__date__lte=d2))
+        if q.get('staff') == 'none':
+            qs = qs.filter(delivery_staff__isnull=True)
+        elif q.get('staff'):
+            qs = qs.filter(delivery_staff_id=q['staff'])
+        qs = qs.select_related('delivery_staff', 'staff').order_by('sale_date', 'created_at')[:1500]
+        return Response(_delivery_rows(request.user, qs))
+
+    def _pick(self, request):
+        ids = request.data.get('orders') or []
+        if not isinstance(ids, list) or not ids:
+            return None
+        return self._orders().filter(pk__in=[str(i) for i in ids[:1000]])
+
+    @action(detail=False, methods=['post'])
+    def assign(self, request):
+        qs = self._pick(request)
+        if qs is None:
+            return _bad('Tick the bills first.')
+        boy = None
+        if request.data.get('staff'):
+            boy = scope_to_tenant(request.user, SalesStaff.objects.filter(pk=request.data['staff']), 'tenant').first()
+            if not boy:
+                return _bad('Delivery boy not found.')
+        n = qs.update(delivery_staff=boy)
+        return Response({'updated': n})
+
+    @action(detail=False, methods=['post'])
+    def mark(self, request):
+        from django.utils import timezone
+        qs = self._pick(request)
+        if qs is None:
+            return _bad('Tick the bills first.')
+        st = request.data.get('status') or ''
+        if st not in ('', 'delivered', 'not_delivered'):
+            return _bad('Unknown status.')
+        n = qs.update(delivery_status=st, delivery_marked_at=timezone.now() if st else None)
+        return Response({'updated': n})
+
+
+# ───────────────────────── Attendance ─────────────────────────
+
+class TradeAttendanceViewSet(viewsets.ViewSet):
+    """A month of attendance: every staff member × every day (P / A / L / H)."""
+    permission_classes = [permissions.IsAdminUser]
+
+    def list(self, request):
+        import calendar
+        from .models import TradeAttendance
+        m = _month(request.query_params.get('month'))
+        days = calendar.monthrange(m.year, m.month)[1]
+        staff = scope_to_tenant(request.user, SalesStaff.objects.all(), 'tenant').order_by('legacy_id', 'id')
+        marks = {}
+        for a in scope_to_tenant(request.user, TradeAttendance.objects.filter(date__year=m.year, date__month=m.month), 'tenant'):
+            marks.setdefault(str(a.staff_id), {})[str(a.date.day)] = a.status
+        return Response({'month': m, 'days': days,
+                         'staff': [{'id': s.id, 'name': s.name, 'status': s.status,
+                                    'basic_salary': f'{s.basic_salary:.0f}' if s.basic_salary else ''} for s in staff],
+                         'marks': marks})
+
+    def create(self, request):
+        """{date, rows: [{staff, status}]} — status '' clears that day."""
+        from .models import TradeAttendance
+        day = _date(request.data.get('date'))
+        if not day:
+            return _bad('Pick the date.')
+        if day > datetime.date.today():
+            return _bad('Attendance cannot be marked for a future day.')
+        staff = {s.id: s for s in scope_to_tenant(request.user, SalesStaff.objects.all(), 'tenant')}
+        n = 0
+        with transaction.atomic():
+            for r in request.data.get('rows') or []:
+                try:
+                    sid = int(r.get('staff'))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if sid not in staff:
+                    continue
+                st = str(r.get('status') or '').upper()[:1]
+                if st not in ('', 'P', 'A', 'L', 'H'):
+                    return _bad('Status must be P, A, L or H.')
+                if not st:
+                    TradeAttendance.objects.filter(staff_id=sid, date=day).delete()
+                else:
+                    TradeAttendance.objects.update_or_create(staff_id=sid, date=day, defaults={
+                        'status': st, 'note': _clean(r.get('note'), 120), 'marked_by': request.user,
+                        'tenant_id': tenant_id_for(request.user) or staff[sid].tenant_id})
+                n += 1
+        return Response({'saved': n})

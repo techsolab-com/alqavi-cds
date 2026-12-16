@@ -955,6 +955,8 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
     }, []);
     const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
     const [salesman, setSalesman] = useState('');
+    // The boy who takes the goods to the shop (Delivery Report). Stays chosen for the next bill.
+    const [deliveryBoy, setDeliveryBoy] = useState('');
     // The saleman's card receives — picked for you when he has one.
     useEffect(() => {
         const mine = cardList.find((c) => c.holder_type === 'saleman' && String(c.staff) === salesman);
@@ -2284,6 +2286,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                 discount: 0,
                 shipping_cost: 0,
                 staff: salesman || null,
+                delivery_staff: deliveryBoy || null,
                 prev_balance: round2(prevBal),
                 paid: round2(paid),
                 card: round2(card),
@@ -2693,10 +2696,18 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         <input value={sellerName} onChange={(e) => setSellerName(e.target.value)} maxLength={150} placeholder="Who sold"
                             className={`${EDIT} w-full text-[15px]`} aria-label="Seller" />
                     </label>
-                    <label className="col-span-2 flex min-w-0 flex-col gap-0.5">
+                    <label className="flex min-w-0 flex-col gap-0.5">
                         <span className={`${LABEL} text-[15px]`}>Buyer</span>
                         <input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={150} placeholder="Who bought"
                             className={`${EDIT} w-full text-[15px]`} aria-label="Buyer" />
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-0.5" title="The boy who takes the goods to the shop — shows in Delivery Report">
+                        <span className={`${LABEL} text-[15px]`}>Delivery Boy</span>
+                        <select value={deliveryBoy} onChange={(e) => setDeliveryBoy(e.target.value)} aria-label="Delivery boy"
+                            className={`${FIELD} w-full border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200`}>
+                            <option value="">None</option>
+                            {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        </select>
                     </label>
                     <div className={`flex min-h-9 items-center rounded-md px-2 text-[12.5px] font-semibold leading-tight ${billCompanies.length > 1 ? 'bg-amber-100 text-amber-900' : 'text-slate-500'}`}
                         title={billCompanies.join(', ')}>

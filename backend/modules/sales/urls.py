@@ -11,7 +11,7 @@ from .trade_purchases import TradePurchaseViewSet, TradePurchaseOrderViewSet, Tr
 from .trade_cards import TradeCardViewSet
 from .trade_partners import TradePartnershipViewSet
 from .trade_donations import TradeDonationViewSet
-from .trade_extras import (TradeAdjustmentViewSet, TradeDayCloseViewSet, TradeQuotationViewSet, TradeSchemeViewSet,
+from .trade_extras import (TradeAdjustmentViewSet, TradeAttendanceViewSet, TradeDeliveryViewSet, TradeDayCloseViewSet, TradeQuotationViewSet, TradeSchemeViewSet,
                            TradeTargetViewSet)
 from .trade_masters import TradeStaffViewSet, TradeCategoryViewSet, TradeDamageViewSet, TradeAreaViewSet, TradeAccountGroupViewSet, TradeFinancialYearViewSet, TradeOpeningStockViewSet, TradeOpeningVoucherViewSet, TradeCashShortExcessViewSet, TradeBankViewSet, TradePurchaseInvoiceView, TradeGeneralVoucherViewSet, TradeForwardPLViewSet
 from .invoice_share import public_invoice
@@ -53,6 +53,8 @@ router.register(r'trade-quotations', TradeQuotationViewSet, basename='trade-quot
 router.register(r'trade-day-close', TradeDayCloseViewSet, basename='trade-day-close')
 router.register(r'trade-adjustments', TradeAdjustmentViewSet, basename='trade-adjustments')
 router.register(r'trade-targets', TradeTargetViewSet, basename='trade-targets')
+router.register(r'trade-delivery', TradeDeliveryViewSet, basename='trade-delivery')
+router.register(r'trade-attendance', TradeAttendanceViewSet, basename='trade-attendance')
 router.register(r'trade-categories', TradeCategoryViewSet, basename='trade-category')
 router.register(r'trade-damage', TradeDamageViewSet, basename='trade-damage')
 router.register(r'purchases', PurchaseViewSet, basename='purchase')

@@ -742,6 +742,11 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
         cashes[-1] += cash - sum(cashes, Decimal('0'))
         cards = [p - c for p, c in zip(pays, cashes)]
         seller = str(d.get('seller_name') or '').strip()[:150]
+        # The delivery boy (Sale Man list) who takes the goods to the shop.
+        boy = None
+        if d.get('delivery_staff'):
+            from .models import SalesStaff
+            boy = scope_to_tenant(request.user, SalesStaff.objects.filter(pk=d.get('delivery_staff')), 'tenant').first()
         buyer = str(d.get('buyer_name') or '').strip()[:150]
         prev = money(d.get('prev_balance'))
         base = {k: d.get(k) for k in ('customer', 'customer_name', 'shipping_address', 'phone_number', 'whatsapp_number', 'notes',
@@ -763,7 +768,7 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
                 o = ser.instance
                 ref = ref or o.tracking_id
                 Order.objects.filter(pk=o.pk).update(company=co, bill_ref=ref if len(groups) > 1 else '',
-                                                     seller_name=seller, buyer_name=buyer)
+                                                     seller_name=seller, buyer_name=buyer, delivery_staff=boy)
                 out.append({'id': str(o.id), 'tracking_id': o.tracking_id, 'company': co.name if co else '',
                             'net': net, 'cash': c, 'card': k})
                 prev = prev + net - c - k + (money((first_extra or {}).get('shipping_cost')) if gi == 0 else 0)

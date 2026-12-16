@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.db.models import Q
 
 from .trade_reports import (R, Z, _company, _cust_accounts, _d, _dmy, _f, _items, _ledger, _odate, _orders, _out, _products,
-                            _returns, _sup, _vline_date, r_ledger)
+                            _order_lines, _returns, _sup, _vline_date, r_ledger)
 
 BUCKETS = [(30, '0-30'), (60, '31-60'), (90, '61-90'), (180, '91-180'), (None, 'Over 180')]
 
@@ -1172,3 +1172,127 @@ def r_sale_customer_class(ctx):
     rows = [R(k, len(v[0]), v[1], _f(v[2])) for k, v in sorted(agg.items(), key=lambda x: -x[1][2])]
     tot = ['Total', sum(r['c'][1] for r in rows), sum(r['c'][2] for r in rows), _sum_cols(rows, (3,))[0]]
     return _out('Sale by Customer Class', ctx, [('Customer Class', 'l'), ('Shops', 'r'), ('Invoices', 'r'), ('Net Sale', 'r')], rows, tot)
+
+
+# ───────────────────────── Delivery boys: what they took, delivered / returned, profit, salary, attendance ─────────────────────────
+
+def _attendance(ctx, d1, d2):
+    """{staff_id: {'P': n, 'A': n, 'L': n, 'H': n, 'absent': [dates]}}"""
+    from .models import TradeAttendance
+    out = defaultdict(lambda: {'P': 0, 'A': 0, 'L': 0, 'H': 0, 'absent': []})
+    for a in ctx.scope(TradeAttendance.objects.filter(date__gte=d1, date__lte=d2)).order_by('date'):
+        x = out[a.staff_id]
+        x[a.status] = x.get(a.status, 0) + 1
+        if a.status == 'A':
+            x['absent'].append(a.date)
+    return out
+
+
+def _earned(basic, att, d1):
+    """Salary for the marked days: a day = monthly salary / days in the month; present and
+    leave paid in full, half day half, absent not paid."""
+    import calendar
+    if not basic or not att or not (att['P'] + att['A'] + att['L'] + att['H']):
+        return None
+    per_day = _d(basic) / calendar.monthrange(d1.year, d1.month)[1]
+    return per_day * (att['P'] + att['L'] + Decimal('0.5') * att['H'])
+
+
+def _att_text(att):
+    if not att or not (att['P'] + att['A'] + att['L'] + att['H']):
+        return 'attendance not marked'
+    return f"Present {att['P']} · Half {att['H']} · Leave {att['L']} · Absent {att['A']}"
+
+
+def r_delivery_report(ctx):
+    """Per delivery boy: each bill he took (date, shop), delivered / returned, pieces sold,
+    profit — with his salary and attendance for the dates."""
+    from .models import SalesStaff, TradeSaleReturn, TradeSaleReturnItem
+    from .trade_extras import _delivery_rows
+    d1, d2 = _month_range(ctx)
+    saved = ctx.dfrom, ctx.dto, ctx.staff
+    ctx.dfrom, ctx.dto, ctx.staff = d1, d2, None
+    try:
+        qs = _orders(ctx).select_related('delivery_staff', 'staff')
+    finally:
+        ctx.dfrom, ctx.dto, ctx.staff = saved
+    if ctx.staff:
+        qs = qs.filter(delivery_staff_id=ctx.staff)
+    orders = sorted(qs, key=lambda o: (o.delivery_staff.name.lower() if o.delivery_staff_id else '~', _odate(o), o.tracking_id))
+    lines = _order_lines(orders)
+    ret_cost = defaultdict(lambda: Z)
+    for oid, q, b, c in TradeSaleReturnItem.objects.filter(sale_return__order__in=orders).exclude(sale_return__kind='legacy') \
+            .values_list('sale_return__order_id', 'quantity', 'bonus_quantity', 'cost_price'):
+        ret_cost[oid] += _d(c) * ((q or 0) + (b or 0))
+    info = {r['id']: r for r in _delivery_rows(ctx.user, orders)}
+    att = _attendance(ctx, d1, d2)
+    staff = {s.id: s for s in ctx.scope(SalesStaff.objects.all())}
+    rows, grand = [], [0, Z, 0, Z, 0, Z, Z]
+    cur, sub = 'start', None
+
+    def close():
+        if sub and cur != 'start':
+            rows.append(R('', 'Total', f'{sub[7]} bills', '', sub[0], _f(sub[1]), f'{sub[8]} delivered', sub[2], _f(sub[3]), sub[4], _f(sub[5]), _f(sub[6]), t='s'))
+
+    for o in orders:
+        k = o.delivery_staff_id
+        if k != cur:
+            close()
+            cur, sub = k, [0, Z, 0, Z, 0, Z, Z, 0, 0]
+            s = staff.get(k)
+            if s:
+                earned = _earned(s.basic_salary, att.get(k), d1)
+                rows.append(R(f'{s.name}   ·   Salary {f"{_d(s.basic_salary):,.0f}" if s.basic_salary else "not set"}   ·   {_att_text(att.get(k))}'
+                              + (f'   ·   Earned for these days {earned:,.0f}' if earned is not None else ''), t='g'))
+            else:
+                rows.append(R('No delivery boy set on these bills', t='g'))
+        r = info[str(o.id)]
+        g = lines[o.id]
+        net = _d(o.total_amount)
+        back = _d(r['ret_amount'])
+        profit = (net - g[2]) - (back - ret_cost[o.id])
+        sold = r['pcs'] - r['ret_pcs']
+        rows.append(R(_odate(o).strftime('%d-%m'), o.tracking_id, r['shop'], r['area'], r['pcs'], _f(net), r['state'],
+                      r['ret_pcs'] or '', _f(back) if back else '', sold, _f(net - back), _f(profit),
+                      t='p' if r['state'] in ('Returned', 'Not delivered') else None))
+        for i, v in enumerate((r['pcs'], net, r['ret_pcs'], back, sold, net - back, profit)):
+            sub[i] += v
+            grand[i] += v
+        sub[7] += 1
+        sub[8] += r['state'] == 'Delivered'
+    close()
+    cols = [('Sent On', 'l'), ('Invoice', 'l'), ('Shop', 'l'), ('Area', 'l'), ('Pcs', 'r'), ('Amount', 'r'),
+            ('Status', 'l'), ('Back', 'r'), ('Returned', 'r'), ('Sold', 'r'), ('Net Sale', 'r'), ('Profit', 'r')]
+    tot = ['Total', f'{len(orders)} bills', '', '', grand[0], _f(grand[1]), '', grand[2], _f(grand[3]), grand[4], _f(grand[5]), _f(grand[6])] if orders else None
+    return _out('Delivery Report', ctx, cols, rows or [R('No bills in these dates.')], tot,
+                subtitle=f'From {_dmy(d1)} To {_dmy(d2)} — Status: Sent = not reported yet; Returned comes from Sale Returns; '
+                         f'red = returned / not delivered')
+
+
+def r_attendance(ctx):
+    """Staff attendance for the dates, with the salary those days earn."""
+    from .models import SalesStaff
+    d1, d2 = _month_range(ctx)
+    att = _attendance(ctx, d1, d2)
+    days = (d2 - d1).days + 1
+    rows = []
+    tot_basic = tot_earn = Z
+    for s in ctx.scope(SalesStaff.objects.all()).order_by('name'):
+        if ctx.staff and str(s.id) != str(ctx.staff):
+            continue
+        a = att.get(s.id)
+        if s.status != 'active' and not a:
+            continue
+        a = a or {'P': 0, 'A': 0, 'L': 0, 'H': 0, 'absent': []}
+        marked = a['P'] + a['A'] + a['L'] + a['H']
+        earned = _earned(s.basic_salary, a, d1)
+        tot_basic += _d(s.basic_salary)
+        tot_earn += earned or Z
+        rows.append(R(s.name, a['P'], a['H'], a['L'], a['A'], days - marked if days > marked else 0,
+                      _f(s.basic_salary) if s.basic_salary else '', _f(earned) if earned is not None else '',
+                      ', '.join(x.strftime('%d') for x in a['absent'][:20]),
+                      t='p' if a['A'] else None))
+    return _out('Staff Attendance', ctx, [('Staff', 'l'), ('Present', 'r'), ('Half Day', 'r'), ('Leave', 'r'), ('Absent', 'r'), ('Not Marked', 'r'),
+                                          ('Monthly Salary', 'r'), ('Earned (these days)', 'r'), ('Absent on (day)', 'l')],
+                rows or [R('No staff.')], ['Total', '', '', '', '', '', _f(tot_basic), _f(tot_earn), ''] if rows else None,
+                subtitle=f'From {_dmy(d1)} To {_dmy(d2)} — a day = monthly salary ÷ days in the month; leave paid, half day half, absent not paid')

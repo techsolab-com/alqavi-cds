@@ -2012,7 +2012,7 @@ CATEGORIES = [
         ('recovery_sheet', 'Recovery Sheet (last bill / last recovery / balance)', [F_D, F_S, F_A], 'rpt_account_balances'),
         ('saleman_credit_limit', 'Salesman Credit Limit Report', [F_D, F_S], 'rpt_account_balances'),
     ]),
-    ('413', '413-Schemes / Quotations / Day Close / Targets', [
+    ('413', '413-Schemes / Quotations / Day Close / Targets / Delivery', [
         ('scheme_list', 'Schemes & Discounts List', [], 'rpt_product_sale'),
         ('price_list_offers', 'Price List With Offers', ['find?:company'], 'rpt_stock_no_pur_rate'),
         ('quotation_list', 'Quotation List', [F_D, F_S], 'rpt_sale_date'),
@@ -2023,6 +2023,9 @@ CATEGORIES = [
         ('target_achievement', 'Salesman Target Achievement', [F_D, F_S], 'rpt_sale_saleman'),
         ('salary_sheet', 'Salary Summary With Commission', [F_D, F_S], 'rpt_sale_saleman'),
         ('sale_customer_class', 'Sale by Customer Class', [F_D, F_S, F_A], 'rpt_sale_customer'),
+        None,
+        ('delivery_report', 'Delivery Report (boy, shop, delivered / returned, profit, salary)', [F_D, F_S], 'rpt_sale_saleman'),
+        ('attendance', 'Staff Attendance & Salary', [F_D, F_S], 'rpt_sale_saleman'),
     ]),
 ]
 from .trade_closing import (r_business_summary, r_credit_company, r_credit_company_detail, r_credit_saleman, r_daily_cash_flow, r_load_sheet,  # noqa: E402
@@ -2035,7 +2038,7 @@ from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sa
                                  r_dsr, r_monthly_pl, r_monthly_pl_detail, r_outstanding_date, r_outstanding_simple, r_recovery_summary,
                                  r_saleman_customer_outstanding, r_supplier_profit, r_recovery_sheet, r_saleman_credit_limit,
                                  r_scheme_list, r_price_list_offers, r_quotation_list, r_day_close_summary, r_adjustment_list,
-                                 r_target_achievement, r_salary_sheet, r_sale_customer_class)
+                                 r_target_achievement, r_salary_sheet, r_sale_customer_class, r_delivery_report, r_attendance)
 _EXTRA = {
     'po_date': _mk_pur('K', 'date'), 'po_invoice': _mk_pur('K', 'invoice'), 'po_supplier': _mk_pur('K', 'supplier'),
     'pur_date': _mk_pur('P', 'date'), 'pur_invoice': _mk_pur('P', 'invoice'), 'pur_product': _mk_pur('P', 'product'), 'pur_supplier': _mk_pur('P', 'supplier'),

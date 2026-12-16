@@ -77,6 +77,8 @@ CATALOG = [
         ('adjustment', 'Customer / Supplier Adjustment', [S, V], ['/admin/trade/adjustment']),
         ('import_data', 'Import from Excel', [S], ['/admin/trade/import']),
         ('targets', 'Salesman Targets & Salary', [S, V], ['/admin/trade/targets']),
+        ('delivery', 'Delivery (boy, delivered / returned)', [S, V], ['/admin/trade/delivery']),
+        ('attendance', 'Staff Attendance', [S, V], ['/admin/trade/attendance']),
     ]},
     {'id': 'adjust', 'rows': [
         ('damage', 'Demage', [S, V], ['/admin/trade/damage-stock']),
@@ -189,6 +191,8 @@ RULES += [('POST', r'^sales/trade-quotations/[0-9]+/billed/$', None, 'sale', S)]
 _crud('sales/trade-day-close/', 'day_close', view_list=True)
 _crud('sales/trade-adjustments/', 'adjustment', view_list=True)
 RULES += [('GET', r'^sales/trade-targets/$', None, 'targets', V), ('POST', r'^sales/trade-targets/$', None, 'targets', S)]
+RULES += [('GET', r'^sales/trade-delivery/$', None, 'delivery', V), ('POST', r'^sales/trade-delivery/(assign|mark)/$', None, 'delivery', S)]
+RULES += [('GET', r'^sales/trade-attendance/$', None, 'attendance', V), ('POST', r'^sales/trade-attendance/$', None, 'attendance', S)]
 RULES += [('POST', r'^sales/trade-cards/dues/$', None, 'card_voucher', S)]
 # Online Orders: view the shop's orders; confirm (make the invoice), cancel, status, shop logins = save
 RULES += [('GET', r'^sales/trade-online-orders/', None, 'online_orders', V),

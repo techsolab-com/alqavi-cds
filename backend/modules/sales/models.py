@@ -290,6 +290,12 @@ class Order(models.Model):
     # A shop (online) order confirmed in Trade › Online Orders: the Trade sale invoice(s)
     # it became (e.g. "S26000913, S26000914"). Such an order never moves stock or money itself.
     trade_invoices = models.CharField(max_length=120, blank=True, default='')
+    # Delivery: the boy who took the goods to the shop, and whether he delivered them
+    # ('' = sent, not reported yet; 'delivered'; 'not_delivered'). Returns come from Sale Returns.
+    delivery_staff = models.ForeignKey('sales.SalesStaff', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='deliveries_sent')
+    delivery_status = models.CharField(max_length=14, blank=True, default='')
+    delivery_marked_at = models.DateTimeField(null=True, blank=True)
 
     # Shipping info
     shipping_address = models.TextField()
@@ -1378,3 +1384,21 @@ class TradeSalesTarget(models.Model):
         db_table = 'trade_sales_targets'
         ordering = ['-month', 'staff']
         constraints = [models.UniqueConstraint(fields=['staff', 'month'], name='trade_target_once')]
+
+
+class TradeAttendance(models.Model):
+    """One staff member's attendance for one day: P present, A absent, L leave, H half day."""
+    STATUS = [('P', 'Present'), ('A', 'Absent'), ('L', 'Leave'), ('H', 'Half Day')]
+    staff = models.ForeignKey(SalesStaff, on_delete=models.CASCADE, related_name='attendance')
+    date = models.DateField()
+    status = models.CharField(max_length=1, choices=STATUS, default='P')
+    note = models.CharField(max_length=120, blank=True, default='')
+    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name='+')
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='tenant_trade_attendance')
+
+    class Meta:
+        db_table = 'trade_attendance'
+        ordering = ['-date']
+        constraints = [models.UniqueConstraint(fields=['staff', 'date'], name='trade_attendance_once')]
