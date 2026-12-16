@@ -214,7 +214,8 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
     const n = pages.length;
     const at = Math.min(cur, n - 1);
     const go = (i: number) => setCur(Math.max(0, Math.min(n - 1, i)));
-    const [zoom, setZoom] = useState(1);   // 1 = the whole page fits
+    // null = page width (the default: readable without zooming); 1 = the whole page fits.
+    const [zoomSet, setZoom] = useState<number | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const [box, setBox] = useState({ w: 800, h: 600 });
     useLayoutEffect(() => {
@@ -227,7 +228,12 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
     }, []);
     const pw = PAGE.w * MM, ph = PAGE.h * MM;
     const fit = Math.max(0.2, Math.min((box.w - 24) / pw, (box.h - 24) / ph));
+    // Page width, but never more than 1.6× real size (a very wide screen would make it huge).
+    const widthZoom = Math.max(1, Math.min((box.w - 40) / pw, 1.6) / fit);
+    const zoom = zoomSet ?? widthZoom;
     const scale = fit * zoom;
+    // A new page starts at its top.
+    useEffect(() => { stageRef.current?.scrollTo({ top: 0 }); }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         const k = (e: KeyboardEvent) => {
             const t = e.target as HTMLElement;
@@ -277,9 +283,11 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
                 <button type="button" onClick={() => go(at + 1)} disabled={at >= n - 1} title="Next page (PageDown)" className={btn}>Next <ChevronRight size={15} /></button>
                 <button type="button" onClick={() => go(n - 1)} disabled={at >= n - 1} title="Last page (End)" className={btn}><ChevronLast size={15} /></button>
                 <span className="mx-1 h-6 w-px bg-slate-200" />
-                <button type="button" onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))} disabled={zoom <= 1} title="Zoom out" className={btn}><ZoomOut size={15} /></button>
-                <button type="button" onClick={() => setZoom(1)} title="Whole page" className={`${btn} tabular-nums`}>{zoom === 1 ? 'Whole page' : `${Math.round(zoom * 100)}%`}</button>
-                <button type="button" onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))} title="Zoom in" className={btn}><ZoomIn size={15} /></button>
+                <button type="button" onClick={() => setZoom(Math.max(1, +(zoom - 0.25).toFixed(2)))} disabled={zoom <= 1} title="Zoom out" className={btn}><ZoomOut size={15} /></button>
+                <button type="button" onClick={() => setZoom(null)} title="Fit the page width (readable)" className={`${btn} ${zoomSet === null ? '!bg-[#2B2F8F] !text-white' : ''}`}>Page width</button>
+                <button type="button" onClick={() => setZoom(1)} title="See the whole page at once" className={`${btn} ${zoomSet === 1 ? '!bg-[#2B2F8F] !text-white' : ''}`}>Whole page</button>
+                <button type="button" onClick={() => setZoom(Math.min(4, +(zoom + 0.25).toFixed(2)))} title="Zoom in" className={btn}><ZoomIn size={15} /></button>
+                {zoomSet !== null && zoomSet !== 1 && <span className="px-1 text-[13px] font-semibold tabular-nums text-slate-600">{Math.round(zoomSet * 100)}%</span>}
                 <span className="flex-1" />
                 {extra}
                 <button type="button" onClick={() => print()} disabled={!!printing || loading} className="flex h-8 items-center gap-1.5 bg-emerald-600 px-3 text-[13px] font-bold text-white disabled:opacity-50">

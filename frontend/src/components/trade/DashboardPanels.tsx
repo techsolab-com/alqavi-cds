@@ -88,14 +88,14 @@ export function Ribbon() {
                                         if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
                                         e.preventDefault(); openPopup(b.href);
                                     }}
-                                    className={`group flex w-[70px] flex-col items-center justify-start gap-1 rounded-md px-1 pb-1 pt-1.5 text-center ${ok ? 'hover:bg-[#2B2F8F]/10' : 'cursor-not-allowed opacity-35'}`}>
+                                    className={`group flex w-[78px] flex-col items-center justify-start gap-1 rounded-md px-1 pb-1 pt-1.5 text-center ${ok ? 'hover:bg-[#2B2F8F]/10' : 'cursor-not-allowed opacity-35'}`}>
                                     <Icon size={24} strokeWidth={1.8} className={`${g.color} transition-transform group-hover:scale-110`} />
-                                    <span className="text-[11.5px] font-semibold leading-[1.1] text-slate-700">{b.name}</span>
+                                    <span className="text-[13px] font-semibold leading-[1.1] text-slate-700">{b.name}</span>
                                 </Link>
                             );
                         })}
                     </div>
-                    <div className="pb-0.5 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">{g.group}</div>
+                    <div className="pb-0.5 text-center text-[11.5px] font-bold uppercase tracking-wider text-slate-400">{g.group}</div>
                 </div>
             ))}
         </div>
@@ -130,9 +130,9 @@ type Period = {
 function ChartCard({ title, children, empty }: { title: string; children: React.ReactNode; empty?: boolean }) {
     return (
         <div className="flex min-h-0 min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-            <div className="mb-1 shrink-0 text-center text-[13.5px] font-bold text-slate-700">{title}</div>
+            <div className="mb-1 shrink-0 text-center text-[15px] font-bold text-slate-700">{title}</div>
             <div className="relative min-h-0 flex-1">
-                {empty ? <div className="flex h-full items-center justify-center text-[13px] text-slate-400">No data for this period</div> : children}
+                {empty ? <div className="flex h-full items-center justify-center text-[14px] text-slate-400">No data for this period</div> : children}
             </div>
         </div>
     );
@@ -213,22 +213,22 @@ export function PeriodBoard({ onData }: { onData?: (d: Period) => void }) {
             {/* period filter */}
             <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
                 <button type="button" onClick={() => load(true)} title="Refresh the figures"
-                    className="flex items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-semibold text-[#2B2F8F] hover:bg-[#2B2F8F]/10">
+                    className="flex items-center gap-1 rounded-md px-2 py-1 text-[14px] font-semibold text-[#2B2F8F] hover:bg-[#2B2F8F]/10">
                     {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Refresh
                 </button>
                 <span className="mx-1 h-5 w-px bg-slate-300" />
                 {PRESETS.map(([k, l]) => (
                     <button key={k} type="button" onClick={() => pick(k)}
-                        className={`rounded-md px-2.5 py-1 text-[12.5px] font-semibold ${key === k ? 'bg-[#2B2F8F] text-white' : 'text-slate-600 hover:bg-slate-200'}`}>{l}</button>
+                        className={`rounded-md px-2.5 py-1 text-[14px] font-semibold ${key === k ? 'bg-[#2B2F8F] text-white' : 'text-slate-600 hover:bg-slate-200'}`}>{l}</button>
                 ))}
                 <span className="mx-1 h-5 w-px bg-slate-300" />
-                <label className="flex items-center gap-1 text-[12.5px] font-semibold text-slate-600">From
+                <label className="flex items-center gap-1 text-[14px] font-semibold text-slate-600">From
                     <input type="date" value={from} max={to} onChange={(e) => { if (e.target.value) { setKey('custom'); setRange([e.target.value, to]); } }}
-                        className="h-7 rounded border border-slate-300 bg-white px-1 text-[12.5px]" />
+                        className="h-7 rounded border border-slate-300 bg-white px-1 text-[14px]" />
                 </label>
-                <label className="flex items-center gap-1 text-[12.5px] font-semibold text-slate-600">To
+                <label className="flex items-center gap-1 text-[14px] font-semibold text-slate-600">To
                     <input type="date" value={to} min={from} onChange={(e) => { if (e.target.value) { setKey('custom'); setRange([from, e.target.value]); } }}
-                        className="h-7 rounded border border-slate-300 bg-white px-1 text-[12.5px]" />
+                        className="h-7 rounded border border-slate-300 bg-white px-1 text-[14px]" />
                 </label>
             </div>
 
@@ -237,9 +237,9 @@ export function PeriodBoard({ onData }: { onData?: (d: Period) => void }) {
                 {(d ? tiles : PRESETS.map(() => null)).map((t, i) => t ? (
                     <button key={t.label} type="button" onClick={t.open} title={`Open the report — ${t.label}`}
                         className={`flex min-w-0 flex-col items-start rounded-xl bg-gradient-to-br ${t.bg} px-3 py-2 text-left text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md`}>
-                        <span className="w-full truncate text-[11.5px] font-bold uppercase tracking-wide text-white/80">{t.label} (Rs)</span>
+                        <span className="w-full truncate text-[13px] font-bold uppercase tracking-wide text-white/80">{t.label} (Rs)</span>
                         <span title={`Rs ${money(t.value)}`} className="w-full truncate text-[19px] font-black tabular-nums leading-tight">{money(t.value)}</span>
-                        <span className="w-full truncate text-[11px] font-semibold text-white/75">{t.sub}</span>
+                        <span className="w-full truncate text-[12.5px] font-semibold text-white/75">{t.sub}</span>
                     </button>
                 ) : <div key={i} className="h-[70px] animate-pulse rounded-xl bg-slate-100" />)}
             </div>
@@ -305,17 +305,17 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
             <div className="flex shrink-0 border-b border-slate-200 bg-slate-50">
                 {tabs.map(([k, l]) => (
                     <button key={k} type="button" onClick={() => setTab(k)}
-                        className={`flex-1 px-2 py-2 text-[12.5px] font-bold ${tab === k ? 'border-b-2 border-[#2B2F8F] bg-white text-[#2B2F8F]' : 'text-slate-500 hover:text-slate-700'}`}>{l}</button>
+                        className={`flex-1 px-2 py-2 text-[14px] font-bold ${tab === k ? 'border-b-2 border-[#2B2F8F] bg-white text-[#2B2F8F]' : 'text-slate-500 hover:text-slate-700'}`}>{l}</button>
                 ))}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
-                {tab === 'business' && (f && !f.allowed ? <div className="p-3 text-[13px] text-slate-500">No permission.</div> : (
+                {tab === 'business' && (f && !f.allowed ? <div className="p-3 text-[14px] text-slate-500">No permission.</div> : (
                     <div className="flex flex-col gap-1">
                         {!f && <Loader2 size={18} className="m-4 animate-spin text-slate-400" />}
                         {rows.map((r) => (
                             <button key={r.label} type="button" onClick={r.open}
                                 className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-left hover:border-[#2B2F8F]/30 hover:bg-[#2B2F8F]/5">
-                                <span className="text-[12.5px] font-semibold text-slate-600">{r.label}{r.sub ? <span className="ml-1 text-slate-400">({r.sub})</span> : null}</span>
+                                <span className="text-[14px] font-semibold text-slate-600">{r.label}{r.sub ? <span className="ml-1 text-slate-400">({r.sub})</span> : null}</span>
                                 <span className={`text-[15px] font-black tabular-nums ${r.tone}`}>{money(r.v)}</span>
                             </button>
                         ))}
@@ -326,13 +326,13 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
                         {(f?.credit_by_saleman || []).map((c) => (
                             <button key={c.name} type="button" onClick={rep('credit_saleman')} title={`Rs ${money(c.amount)}`}
                                 className="rounded-lg px-2 py-1 text-left hover:bg-slate-50">
-                                <div className="flex justify-between text-[12.5px]"><span className="font-semibold text-slate-700">{c.name}</span><span className="font-bold tabular-nums text-slate-800">{money(c.amount)}</span></div>
+                                <div className="flex justify-between text-[14px]"><span className="font-semibold text-slate-700">{c.name}</span><span className="font-bold tabular-nums text-slate-800">{money(c.amount)}</span></div>
                                 <div className="mt-1 h-2 rounded bg-slate-100"><div className="h-2 rounded" style={{ width: `${(c.amount / maxCredit) * 100}%`, background: BRAND }} /></div>
                             </button>
                         ))}
-                        {f && !f.credit_by_saleman?.length && <div className="p-3 text-[13px] text-slate-400">No credit in the market.</div>}
+                        {f && !f.credit_by_saleman?.length && <div className="p-3 text-[14px] text-slate-400">No credit in the market.</div>}
                         <button type="button" onClick={() => openPopup('/admin/trade/reports?cat=409&report=saleman_aging')}
-                            className="mt-1 rounded-md border border-[#2B2F8F]/30 px-2 py-1.5 text-[12.5px] font-semibold text-[#2B2F8F] hover:bg-[#2B2F8F]/5">Saleman Credit & Aging report</button>
+                            className="mt-1 rounded-md border border-[#2B2F8F]/30 px-2 py-1.5 text-[14px] font-semibold text-[#2B2F8F] hover:bg-[#2B2F8F]/5">Saleman Credit & Aging report</button>
                     </div>
                 )}
                 {tab === 'alerts' && (
@@ -340,8 +340,8 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
                         {alerts.map((a) => (
                             <button key={a.label} type="button" onClick={() => openPopup(a.href)}
                                 className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-left hover:bg-slate-50">
-                                <span className="text-[12.5px] font-semibold text-slate-600">{a.label}</span>
-                                <span className={`min-w-[30px] rounded-full px-2 text-center text-[12.5px] font-black ${a.n ? (a.tone || 'bg-red-600 text-white') : 'bg-slate-100 text-slate-400'}`}>{a.n ?? '–'}</span>
+                                <span className="text-[14px] font-semibold text-slate-600">{a.label}</span>
+                                <span className={`min-w-[30px] rounded-full px-2 text-center text-[14px] font-black ${a.n ? (a.tone || 'bg-red-600 text-white') : 'bg-slate-100 text-slate-400'}`}>{a.n ?? '–'}</span>
                             </button>
                         ))}
                     </div>
@@ -354,7 +354,7 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
 /* ───────────────────────── Status bar ───────────────────────── */
 export function StatusBar({ items }: { items: { label: string; n: number | null | undefined; href: string; warn?: boolean }[] }) {
     return (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-1 border-t border-[#c9cdf0] bg-[#eef0fb] px-3 py-1 text-[12.5px]">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-1 border-t border-[#c9cdf0] bg-[#eef0fb] px-3 py-1 text-[14px]">
             {items.map((it) => (
                 <button key={it.label} type="button" onClick={() => openPopup(it.href)}
                     className="flex items-center gap-1.5 rounded px-2 py-0.5 font-semibold text-slate-600 hover:bg-white">

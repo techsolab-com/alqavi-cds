@@ -333,7 +333,7 @@ function MenuBar({ counts }: { counts?: { expiry: number; low: number } }) {
                         <ChevronDown size={15} className={`transition-transform ${open === m.title ? 'rotate-180' : ''}`} />
                     </button>
                     {open === m.title && (
-                        <div className="absolute left-0 top-full mt-1 w-72 rounded-xl border border-slate-100 bg-white py-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.3)] animate-in fade-in zoom-in-95 duration-150">
+                        <div className="absolute left-0 top-full mt-1 w-[22rem] rounded-xl border border-slate-100 bg-white py-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.3)] animate-in fade-in zoom-in-95 duration-150">
                             {m.items.map((it, i) => (it.sep ? (
                                 <div key={`sep${i}`} className="mx-3 my-1 border-t border-slate-200" />
                             ) : (
@@ -343,19 +343,19 @@ function MenuBar({ counts }: { counts?: { expiry: number; low: number } }) {
                                         onClick={() => go(it)}
                                         disabled={off(it)}
                                         title={offTitle(it)}
-                                        className={`flex w-full items-center px-4 py-1.5 text-left text-[14px] font-normal hover:bg-[#2B2F8F]/5 hover:text-[#2B2F8F] disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent disabled:hover:text-slate-300 ${flyout === it.label ? 'bg-[#2B2F8F]/10 text-[#2B2F8F]' : 'text-slate-700'}`}
+                                        className={`flex w-full items-center px-4 py-2 text-left text-[16px] font-medium hover:bg-[#2B2F8F]/5 hover:text-[#2B2F8F] disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent disabled:hover:text-slate-300 ${flyout === it.label ? 'bg-[#2B2F8F]/10 text-[#2B2F8F]' : 'text-slate-800'}`}
                                     >
                                         <span className="flex-1 whitespace-pre">{it.label}</span>
-                                        {it.sub && <ChevronRight size={14} className="shrink-0" />}
+                                        {it.sub && <ChevronRight size={16} className="shrink-0" />}
                                     </button>
                                     {it.children && flyout === it.label && (
-                                        <div className="absolute left-full top-0 z-40 ml-1 max-h-[640px] w-72 overflow-y-auto rounded-xl border border-slate-100 bg-white py-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.3)]">
+                                        <div className="absolute left-full top-0 z-40 ml-1 max-h-[80vh] w-[24rem] overflow-y-auto rounded-xl border border-slate-100 bg-white py-1 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.3)]">
                                             {it.children.map((c, k) => (c.sep ? (
                                                 <div key={`csep${k}`} className="mx-3 my-1 border-t border-slate-200" />
                                             ) : (
                                                 <button key={c.label} type="button" onClick={() => go(c)} disabled={off(c)}
                                                     title={offTitle(c)}
-                                                    className="flex w-full items-center px-4 py-1.5 text-left text-[14px] font-normal text-slate-700 hover:bg-[#2B2F8F]/5 hover:text-[#2B2F8F] disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent disabled:hover:text-slate-300">
+                                                    className="flex w-full items-center px-4 py-2 text-left text-[16px] font-medium text-slate-800 hover:bg-[#2B2F8F]/5 hover:text-[#2B2F8F] disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent disabled:hover:text-slate-300">
                                                     <span className="flex-1 whitespace-pre">{c.label}</span>
                                                 </button>
                                             )))}
