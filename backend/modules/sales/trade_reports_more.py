@@ -1296,3 +1296,249 @@ def r_attendance(ctx):
                                           ('Monthly Salary', 'r'), ('Earned (these days)', 'r'), ('Absent on (day)', 'l')],
                 rows or [R('No staff.')], ['Total', '', '', '', '', '', _f(tot_basic), _f(tot_earn), ''] if rows else None,
                 subtitle=f'From {_dmy(d1)} To {_dmy(d2)} — a day = monthly salary ÷ days in the month; leave paid, half day half, absent not paid')
+
+
+# ───────────────────────── 407: Credit Card (card-wise) ─────────────────────────
+# A company credit card is a liability account (what is owed on the card). Money
+# taken on the card (cash loan, purchase) is its credit; money paid back, or a
+# customer's card payment received on it, is its debit. Its tax / late fees are
+# expense accounts named after the card (e.g. "Credit card HBL tax").
+
+_CARD_STOP = {'credit', 'card', 'cards', 'tax', 'tex', 'tx', 'charges', 'charge', 'exp', 'ex', 'expense', 'expenses',
+              'fee', 'fees', 'the', 'of', 'and', 'a', 'c'}
+
+
+def _card_words(name):
+    import re
+    w = {w for w in re.findall(r'[a-z0-9]+', (name or '').lower()) if w not in _CARD_STOP}
+    if {'al', 'qavi'} <= w:
+        w.add('aqt')   # AQT = Al Qavi Traders
+    return w
+
+
+def _card_setup(ctx):
+    """(card accounts, {charge account: card account | None}, {TradeCard id: card account})."""
+    from modules.company.models import LedgerAccount
+    from .models import CardPayment, PurchaseOrder, TradeCard
+    accs = list(ctx.scope(LedgerAccount.objects.all()).select_related('group'))
+    code = lambda a: str(a.group.code if a.group_id else '')
+    used = set(ctx.scope(CardPayment.objects.filter(receiver_acc__isnull=False)).values_list('receiver_acc_id', flat=True)) | \
+        set(ctx.scope(PurchaseOrder.objects.filter(card_acc__isnull=False)).values_list('card_acc_id', flat=True))
+    cards = [a for a in accs if a.pk in used or (code(a)[:1] == '2' and 'card' in a.name.lower())]
+    cards.sort(key=lambda a: a.name.lower())
+    charges = {}
+    for a in accs:
+        if code(a)[:1] != '5' or not ({'card', 'credit'} & set((a.name or '').lower().replace('(', ' ').split())):
+            continue
+        w = _card_words(a.name)
+        score = sorted(((len(w & _card_words(c.name)), c) for c in cards), key=lambda x: -x[0])
+        best = score[0] if score else (0, None)
+        tie = len(score) > 1 and score[1][0] == best[0]
+        charges[a] = best[1] if best[0] and not tie else None
+    by_name = {c.name.strip().lower(): c for c in cards}
+    tcards = {}
+    for t in ctx.scope(TradeCard.objects.all()):
+        tcards[t.id] = by_name.get((t.holder_name or '').strip().lower())
+    return cards, charges, tcards
+
+
+def _card_lines(ctx, accs, upto=None):
+    """Voucher lines of these accounts (cheques not cashed left out): [(date, voucher no, vtype, account id, detail, dr, cr)]."""
+    from .models import VoucherLine
+    qs = ctx.scope(VoucherLine.objects.filter(account__in=accs), 'voucher__tenant').exclude(voucher__chq_status='pending') \
+        .annotate(on=_vline_date())
+    if upto:
+        qs = qs.filter(on__lte=upto)
+    return [(d, no, vt, aid, det or vdet or '', _d(dr), _d(cr)) for d, no, vt, aid, det, vdet, dr, cr in
+            qs.order_by('on', 'voucher_id', 'line').values_list('on', 'voucher__voucher_no', 'voucher__vtype', 'account_id',
+                                                                  'detail', 'voucher__detail', 'debit', 'credit')]
+
+
+def _card_data(ctx):
+    from .trade_reports import _card_purchase_parts, _card_sale_parts
+    cards, charges, tcards = _card_setup(ctx)
+    f, t = ctx.dfrom, ctx.dto or datetime.date.today()
+    keep_co, ctx.company = ctx.company, None   # every company's card sales / purchases
+    try:
+        sales, buys = _card_sale_parts(ctx), _card_purchase_parts(ctx)
+    finally:
+        ctx.company = keep_co
+    ids = {c.pk: c for c in cards}
+    for x in sales:
+        x['card'] = x['recv_acc'] if x['recv_acc'] in ids else (tcards.get(x['recv_card']).pk if tcards.get(x['recv_card']) else None)
+    for x in buys:
+        x['card'] = x['card_acc'] if x['card_acc'] in ids else None
+    lines = _card_lines(ctx, cards + list(charges), upto=t)
+    return cards, charges, sales, buys, lines, f, t
+
+
+def _card_kind(vt, det, dr, cr):
+    if vt == 'card_payment':
+        return 'Card sale received'
+    if 'paid by card' in det.lower():
+        return 'Purchase by card'
+    return 'Credit taken' if cr > dr else 'Paid back'
+
+
+def r_card_wise(ctx):
+    """Each company credit card: owed at the start, credit taken, bought and sold by card, paid back,
+    owed at the end, the profit on goods sold by card, the tax / charges, and the net profit or loss."""
+    cards, charges, sales, buys, lines, f, t = _card_data(ctx)
+    a = {c.pk: defaultdict(lambda: Z) for c in cards}
+    a[None] = defaultdict(lambda: Z)
+    card_of_charge = {ch.pk: (c.pk if c else None) for ch, c in charges.items()}
+    for d, no, vt, aid, det, dr, cr in lines:
+        if aid in card_of_charge:
+            if not f or d >= f:
+                a[card_of_charge[aid]]['charges'] += dr - cr
+            continue
+        x = a[aid]
+        if f and d < f:
+            x['open'] += cr - dr
+            continue
+        k = _card_kind(vt, det, dr, cr)
+        x['sold_l' if k == 'Card sale received' else 'bought_l' if k == 'Purchase by card' else 'taken' if cr > dr else 'paid'] += \
+            (dr - cr) if k in ('Card sale received', 'Paid back') else (cr - dr)
+    for x in sales:
+        y = a[x['card']]; y['margin'] += x['margin']; y['tax'] += x['tax']; y['sold'] += x['amount']
+    for x in buys:
+        y = a[x['card']]; y['tax'] += x['tax']; y['bought'] += x['amount']
+    rows, tot = [], [Z] * 10
+    for key in [c.pk for c in cards] + [None]:
+        x = a[key]
+        sold = x['sold'] if x['sold'] else x['sold_l']
+        bought = x['bought'] if x['bought'] else x['bought_l']
+        if key is not None:
+            # what the ledger moved, so the owed figure always agrees with the account
+            end = x['open'] + x['taken'] + x['bought_l'] - x['paid'] - x['sold_l']
+        else:
+            end = Z
+        loss = x['tax'] + x['charges']
+        vals = [x['open'], x['taken'], bought, sold, x['paid'], end, x['margin'], loss, x['margin'] - loss]
+        if not any(vals):
+            continue
+        name = next((c.name for c in cards if c.pk == key), 'Not linked to a card account')
+        rows.append(R(name, *[_f(v) for v in vals], t='p' if vals[-1] < 0 else None))
+        tot = [p + q for p, q in zip(tot, vals)]
+    cols = [('Card', 'l'), ('Owed at Start', 'r'), ('Credit Taken', 'r'), ('Purchase by Card', 'r'), ('Sale by Card', 'r'),
+            ('Paid Back', 'r'), ('Owed at End', 'r'), ('Profit (sale margin)', 'r'), ('Loss (tax & charges)', 'r'), ('Net Profit / Loss', 'r')]
+    sub = (f'From {_dmy(f)} To {_dmy(t)}' if f else f'Up to {_dmy(t)}') + \
+        ' · Loss = card tax on card sales / purchases + tax & fees paid (expense a/c named after the card) · Net = Profit − Loss'
+    return _out('Credit Card Report (Card-wise) — Credit, Sale, Purchase, Profit / Loss', ctx, cols,
+                rows or [R('No credit card in use in these dates.')], ['Total'] + [_f(v) for v in tot[:9]] if rows else None, subtitle=sub)
+
+
+def r_card_wise_detail(ctx):
+    """Every entry of each credit card, with what is owed after it, and the profit / tax on it."""
+    cards, charges, sales, buys, lines, f, t = _card_data(ctx)
+    card_of_charge = {ch.pk: (c.pk if c else None) for ch, c in charges.items()}
+    charge_name = {ch.pk: ch.name for ch in charges}
+    ids = {c.pk for c in cards}
+    sale_by_v = defaultdict(lambda: [Z, Z])
+    for x in sales:
+        sale_by_v[(x['vno'], x['card'])][0] += x['margin']; sale_by_v[(x['vno'], x['card'])][1] += x['tax']
+    tax_by_po = defaultdict(lambda: Z)
+    for x in buys:
+        tax_by_po[(x['ref'], x['card'])] += x['tax']
+    groups, owed = defaultdict(list), defaultdict(lambda: Z)
+    for d, no, vt, aid, det, dr, cr in lines:
+        if aid in card_of_charge:
+            if not f or d >= f:
+                groups[card_of_charge[aid]].append([d, no, 'Tax / charges paid', f'{charge_name[aid]}: {det}', Z, Z, None, Z, dr - cr])
+            continue
+        if aid not in ids:
+            continue
+        if f and d < f:
+            owed[aid] += cr - dr
+            continue
+        owed[aid] += cr - dr
+        k = _card_kind(vt, det, dr, cr)
+        profit, tax = Z, Z
+        if k == 'Card sale received':
+            profit, tax = sale_by_v.get((no, aid), (Z, Z))
+        elif k == 'Purchase by card':
+            import re
+            m = re.search(r'(P\d{6,})', det)
+            tax = tax_by_po.get((m.group(1), aid), Z) if m else Z
+        groups[aid].append([d, no, k, det, cr, dr, owed[aid], profit, tax])
+    names = {c.pk: c.name for c in cards}
+    rows, g = [], defaultdict(lambda: Z)
+    for key in [c.pk for c in cards] + [None]:
+        items = groups.get(key)
+        if not items:
+            continue
+        name = names.get(key, 'Tax / charges not linked to a card')
+        rows.append(R(name + (f" — owed at start {owed[key] - sum((i[4] - i[5] for i in items), Z):,.0f}" if key else ''), t='g'))
+        s = defaultdict(lambda: Z)
+        for d, no, k, det, used, paid, bal, profit, tax in items:
+            rows.append(R(_dmy(d), no, k, det[:45], _f(used) if used else '', _f(paid) if paid else '',
+                          _f(bal) if bal is not None else '', _f(profit) if profit else '', _f(tax) if tax else '',
+                          t='p' if k == 'Tax / charges paid' else None))
+            for i, v in ((4, used), (5, paid), (7, profit), (8, tax)):
+                s[i] += v; g[i] += v
+        rows.append(R(f'Total {name}', '', '', '', _f(s[4]), _f(s[5]), _f(owed[key]) if key else '', _f(s[7]), _f(s[8]), t='s'))
+    cols = [('Date', 'l'), ('Voucher', 'l'), ('Type', 'l'), ('Detail', 'l'), ('Taken / Used', 'r'), ('Paid / Received', 'r'),
+            ('Owed', 'r'), ('Profit', 'r'), ('Tax / Charges', 'r')]
+    sub = (f'From {_dmy(f)} To {_dmy(t)}' if f else f'Up to {_dmy(t)}') + \
+        ' · Tax on card sales / purchases is the bank % kept on the entry (not posted); tax paid is from the expense accounts'
+    return _out('Credit Card Report (Detail)', ctx, cols, rows or [R('No credit card entries in these dates.')],
+                ['Grand Total', '', '', '', _f(g[4]), _f(g[5]), '', _f(g[7]), _f(g[8])] if rows else None, subtitle=sub)
+
+
+# ───────────────────────── 412: Profit distribution, before and after expenses ─────────────────────────
+
+def r_profit_distribution(ctx):
+    """The period's profit shared among the partners and investors twice: on the profit before
+    expenses (sales less cost of goods) and on the net profit after every expense."""
+    from types import SimpleNamespace
+    from .models import Partner
+    from .trade_partners import _active_days, profit_statement, share_out
+    f = ctx.dfrom
+    t = min(ctx.dto or datetime.date.today(), datetime.date.today())
+    if not f:
+        return _out('Profit Distribution', ctx, [('', 'l')], [R('Choose the From date.')])
+    _, groups = profit_statement(ctx.user, f, t)
+    income = sum((g['amount'] for g in groups if g['kind'] == 'income'), Z)
+    cogs = [g for g in groups if g['kind'] == 'expense' and str(g['code'])[:2] == '51']
+    exps = [g for g in groups if g['kind'] == 'expense' and str(g['code'])[:2] != '51']
+    gross = income - sum((g['amount'] for g in cogs), Z)
+    net = gross - sum((g['amount'] for g in exps), Z)
+    ps = [p for p in ctx.scope(Partner.objects.all()).select_related('account')
+          if (p.status == 'active' or (p.leaving_date and p.leaving_date >= f)) and _active_days(p, f, t)[0]]
+    before = {r['partner']: r for r in share_out(ps, f, t, 'capital', gross)}
+    after = {r['partner']: r for r in share_out(ps, f, t, 'capital', net)}
+    blank = ['', '', '']
+    rows = [R('Profit', t='g')]
+    for g in groups:
+        if g['kind'] == 'income':
+            rows.append(R(f"{g['code']} {g['name']}", *blank, _f(g['amount']), '', _f(g['amount']), ''))
+    for g in cogs:
+        rows.append(R(f"less {g['code']} {g['name']}", *blank, _f(-g['amount']), '', _f(-g['amount']), ''))
+    rows.append(R('Profit before expenses', *blank, _f(gross), '100', '', '', t='s'))
+    for g in exps:
+        rows.append(R(f"less {g['code']} {g['name']}", *blank, '', '', _f(-g['amount']), ''))
+    rows.append(R('Net profit after all expenses' if net >= 0 else 'Net loss after all expenses', *blank, '', '', _f(net), '100', t='s'))
+    rows.append(R('Shared to partners / investors', t='g'))
+    tb = ta = Z
+    for p in sorted(ps, key=lambda p: (p.kind != 'partner', p.name.lower())):
+        b, a = before.get(p.id), after.get(p.id)
+        if not b and not a:
+            continue
+        r = b or a
+        if p.kind == 'investor':
+            how = f"Investor {_ptxt(p.share_pct)}% a year"
+        elif p.share_pct is not None:
+            how = f"Agreed {_ptxt(p.share_pct)}%"
+        else:
+            how = 'By capital'
+        ba, aa = (b['amount'] if b else Z), (a['amount'] if a else Z)
+        tb += ba; ta += aa
+        rows.append(R(p.name, 'Investor' if p.kind == 'investor' else 'Partner', how, _f(r['capital']),
+                      _f(ba), f"{_d(b['weight_pct']) if b else Z:g}", _f(aa), f"{_d(a['weight_pct']) if a else Z:g}",
+                      t='p' if aa < 0 else None))
+    cols = [('Name', 'l'), ('Type', 'l'), ('Share by', 'l'), ('Capital', 'r'), ('Before Expenses', 'r'), ('%', 'r'),
+            ('After All Expenses', 'r'), ('%', 'r')]
+    sub = f'From {_dmy(f)} To {_dmy(t)} · Before expenses = sales and other income less cost of goods (51xx) · ' \
+          'After = less every other expense (salaries, rent, fares, card tax …) · investors get their yearly % first, partners share the rest'
+    return _out('Profit Distribution — Before and After Expenses', ctx, cols, rows,
+                ['Total shared', '', '', '', _f(tb), '', _f(ta), ''], subtitle=sub)

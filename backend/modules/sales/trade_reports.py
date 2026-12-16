@@ -1683,7 +1683,8 @@ def _card_sale_parts(ctx):
             invs = ', '.join(sorted({o.tracking_id for o, _ in allocs}))[:60]
             out.append({'date': p.date, 'ref': p.voucher.voucher_no + (f' ({invs})' if invs else ''),
                         'party': p.customer_acc.name, 'cid': key[0], 'name': key[1],
-                        'amount': v[0], 'tax': v[1], 'pct': p.tax_pct, 'margin': v[2]})
+                        'amount': v[0], 'tax': v[1], 'pct': p.tax_pct, 'margin': v[2],
+                        'recv_acc': p.receiver_acc_id, 'recv_card': p.receiver_card_id, 'vno': p.voucher.voucher_no})
     return [x for x in out if _want(ctx, x['cid'])]
 
 
@@ -1705,7 +1706,7 @@ def _card_purchase_parts(ctx):
             out.append({'date': po.order_date.date() if po.order_date else None, 'ref': po.purchase_number,
                         'party': (acc.name if acc else '') or (po.supplier.name if po.supplier_id else ''),
                         'cid': cid, 'name': name, 'amount': _d(po.card_amount) * f, 'tax': _d(po.card_tax) * f,
-                        'pct': po.card_tax_pct, 'exp_margin': exp * k})
+                        'pct': po.card_tax_pct, 'exp_margin': exp * k, 'card_acc': po.card_acc_id})
     return out
 
 
@@ -1945,6 +1946,8 @@ CATEGORIES = [
         ('company_pl', 'Company-wise Profit and Loss', [F_D, 'find?:company'], 'rpt_profit_loss'),
         ('card_pl', 'Credit Card Profit and Loss (Company-wise)', [F_D, 'find?:company'], 'rpt_profit_loss'),
         ('card_pl_detail', 'Credit Card Profit and Loss (Detail)', [F_D, 'find?:company'], 'rpt_profit_loss'),
+        ('card_wise', 'Credit Card Report (Card-wise: credit, sale, purchase, profit / loss)', [F_D], 'rpt_profit_loss'),
+        ('card_wise_detail', 'Credit Card Report (Detail, every entry)', [F_D], 'rpt_profit_loss'),
     ]),
     # The distributor's day: load the bills, take the returns back, close each saleman, close the cash.
     ('408', '408-Day Closing / Business', [
@@ -2001,6 +2004,7 @@ CATEGORIES = [
     ('412', '412-Profit Loss / Saleman / Outstanding', [
         ('monthly_pl', 'Monthly Profit Loss - Summary', [F_D], 'rpt_profit_loss'),
         ('monthly_pl_detail', 'Monthly Profit Loss - Detail', [F_D], 'rpt_profit_loss'),
+        ('profit_distribution', 'Profit Distribution (before and after expenses)', [F_D], 'rpt_profit_loss'),
         ('supplier_profit', 'Supplier Wise Profit', [F_D, F_S, F_A], 'rpt_product_sale'),
         None,
         ('recovery_summary', 'Recovery Summary (Saleman-wise)', [F_D, F_S], 'rpt_journal'),
@@ -2038,7 +2042,8 @@ from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sa
                                  r_dsr, r_monthly_pl, r_monthly_pl_detail, r_outstanding_date, r_outstanding_simple, r_recovery_summary,
                                  r_saleman_customer_outstanding, r_supplier_profit, r_recovery_sheet, r_saleman_credit_limit,
                                  r_scheme_list, r_price_list_offers, r_quotation_list, r_day_close_summary, r_adjustment_list,
-                                 r_target_achievement, r_salary_sheet, r_sale_customer_class, r_delivery_report, r_attendance)
+                                 r_target_achievement, r_salary_sheet, r_sale_customer_class, r_delivery_report, r_attendance,
+                                 r_card_wise, r_card_wise_detail, r_profit_distribution)
 _EXTRA = {
     'po_date': _mk_pur('K', 'date'), 'po_invoice': _mk_pur('K', 'invoice'), 'po_supplier': _mk_pur('K', 'supplier'),
     'pur_date': _mk_pur('P', 'date'), 'pur_invoice': _mk_pur('P', 'invoice'), 'pur_product': _mk_pur('P', 'product'), 'pur_supplier': _mk_pur('P', 'supplier'),
