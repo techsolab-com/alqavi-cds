@@ -151,6 +151,9 @@ async function rotateCw(jpeg: string): Promise<string> {
    upright A5 invoice is turned a quarter turn onto a landscape page — the
    header runs down the right-hand edge. */
 async function buildPdf(paperMm: { w: number; h: number } | null, sideways = false) {
+    return trueSize(() => buildPdfNow(paperMm, sideways));
+}
+async function buildPdfNow(paperMm: { w: number; h: number } | null, sideways = false) {
     const sheets = Array.from(document.querySelectorAll<HTMLElement>('.inv-page'));
     if (!sheets.length) throw new Error('Nothing to print yet.');
     await (document as any).fonts?.ready;
@@ -222,7 +225,14 @@ async function halfA4Pdf() {
     return pdf;
 }
 
-async function captureSheets() {
+/* The screen shows the sheets enlarged (zoom); pictures are taken at their true size. */
+async function trueSize<T>(fn: () => Promise<T>): Promise<T> {
+    document.body.classList.add('inv-capturing');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try { return await fn(); } finally { document.body.classList.remove('inv-capturing'); }
+}
+async function captureSheets() { return trueSize(captureSheetsNow); }
+async function captureSheetsNow() {
     const sheets = Array.from(document.querySelectorAll<HTMLElement>('.inv-page'));
     if (!sheets.length) throw new Error('Nothing to print yet.');
     await (document as any).fonts?.ready;
@@ -395,6 +405,8 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
                 .ur { font-family: 'Noto Nastaliq Urdu', serif; }
                 .inv table { border-collapse: collapse; width: 100%; }
                 .inv thead { display: table-header-group; }
+                .inv-zoom { zoom: var(--inv-z, 1); }
+                .inv-capturing .inv-zoom { zoom: 1; }
                 .inv tr { break-inside: avoid; }
                 @media print {
                     .inv-page { margin: 0 !important; box-shadow: none !important; break-after: page; page-break-after: always; }
@@ -402,6 +414,7 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
                     html, body { background: #fff !important; }
                     .no-print { display: none !important; }
                     .sheet { box-shadow: none !important; margin: 0 !important; }
+                    .inv-zoom { zoom: 1 !important; }
                 }
             `}</style>
 
@@ -531,6 +544,14 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
     const k = (compact ? 1.1 : 1) * shrink;
     const fs = (pt: number) => `${+(pt * k).toFixed(2)}pt`;
     const mm = (a4: number, a5: number) => `${+((compact ? a5 : a4) * (compact ? Math.max(0.75, shrink) : 1)).toFixed(2)}mm`;
+    // Screen: the sheet enlarged to the window's width (prints at its true size).
+    const [screenZoom, setScreenZoom] = useState(1);
+    useEffect(() => {
+        const fit = () => setScreenZoom(Math.max(1, Math.min(2.2, (window.innerWidth - 40) / (paper.w * 96 / 25.4))));
+        fit();
+        window.addEventListener('resize', fit);
+        return () => window.removeEventListener('resize', fit);
+    }, [paper.w]);
     const pageH = paper.h - 1; // a hair under the paper so a sheet never spills onto the next
     // Rows are split into sheets by their measured heights (a hidden copy is laid
     // out first): every sheet gets the header at the top and the footer at the
@@ -608,8 +629,8 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
     const cartons = inv.lines.reduce((s, l) => s + (isCarton(l) ? Math.floor(l.qty / l.carton) : 0), 0);
     const field = (k: string, v: React.ReactNode, kw = '24mm', prominent = false) => (
         <div className="flex min-w-0 items-baseline" style={{ gap: '1.5mm' }}>
-            <span style={{ width: kw, flexShrink: 0, color: '#333' }}>{k}</span>
-            <span className="min-w-0 flex-1" style={prominent ? { fontWeight: 800, fontSize: compact ? fs(9.2) : fs(10.5), lineHeight: 1.15 } : { fontWeight: 400 }}>{v || '—'}</span>
+            <span style={{ width: kw, flexShrink: 0, color: '#000', fontWeight: 500 }}>{k}</span>
+            <span className="min-w-0 flex-1" style={prominent ? { fontWeight: 800, fontSize: compact ? fs(9.8) : fs(10.8), lineHeight: 1.15 } : { fontWeight: 600 }}>{v || '—'}</span>
         </div>
     );
     const th = (h: string, right = false, w?: string) => (
@@ -617,7 +638,7 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
     );
     const td = (v: React.ReactNode, right = false, bold = false) => (
         <td style={{
-            border: B, padding: compact ? `${+(0.5 * shrink).toFixed(2)}mm 0.8mm` : '0.5mm 1.1mm', textAlign: right ? 'right' : 'left', fontWeight: bold ? 600 : 400, verticalAlign: 'top', fontVariantNumeric: 'tabular-nums', lineHeight: 1.25,
+            border: B, padding: compact ? `${+(0.5 * shrink).toFixed(2)}mm 0.8mm` : '0.5mm 1.1mm', textAlign: right ? 'right' : 'left', fontWeight: bold ? 700 : 500, verticalAlign: 'top', fontVariantNumeric: 'tabular-nums', lineHeight: 1.25,
             // Half A4: one line a row (a very long name ends in "…"), so more rows fit.
             ...(compact ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : {}),
         }}>{v}</td>
@@ -673,7 +694,7 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
             </div>
     );
     const Details = (
-        <div className="grid" style={{ gridTemplateColumns: compact ? '1.4fr 1fr 0.85fr' : '1.05fr 1fr 1fr', columnGap: '4mm', rowGap: '0.7mm', margin: '2mm 0 1.6mm', fontSize: fs(7.8), lineHeight: 1.25 }}>
+        <div className="grid" style={{ gridTemplateColumns: compact ? '1.4fr 1fr 0.85fr' : '1.05fr 1fr 1fr', columnGap: '4mm', rowGap: '0.7mm', margin: '2mm 0 1.6mm', fontSize: fs(8.4), lineHeight: 1.25, color: '#000' }}>
                             {field('Inv. No #:', inv.invoice_no)}
                             {field('Inv. Date:', longDate, '17mm')}
                             {field('Day:', day, '17mm')}
@@ -696,17 +717,17 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
     const Thead = (
                             <thead>
                                 <tr style={{ background: '#ececec' }}>
-                                    {th('S.No', false, mm(8, 8.5))}{th('PID', false, mm(11, 11.5))}{th('Product Name')}{th('Carton', true, prices ? mm(12, 11) : mm(16, 15))}{th('Qty', true, prices ? mm(10, 9) : mm(16, 15))}
+                                    {th('S.No', false, mm(8, 9))}{th('PID', false, mm(11, 12.5))}{th('Product Name')}{th('Carton', true, prices ? mm(12, 10) : mm(16, 15))}{th('Qty', true, prices ? mm(10, 9) : mm(16, 15))}
                                     {th('Bon', true, prices ? mm(8, 7.5) : mm(14, 13))}
-                                    {prices && <>{th('TP', true, mm(15, 15.5))}{th('Retail', true, mm(15, 15.5))}{th('Special Disc %', true, mm(13, 14))}
-                                    {th('Shelf Rent %', true, mm(12, 13))}{th('Net Amount', true, mm(20, 21))}</>}
+                                    {prices && <>{th('TP', true, mm(15, 17.5))}{th('Retail', true, mm(15, 17.5))}{th('Special Disc %', true, mm(13, 12.5))}
+                                    {th('Shelf Rent %', true, mm(12, 12))}{th('Net Amount', true, mm(20, 22.5))}</>}
                                 </tr>
                             </thead>
     );
     const Row = (l: Line, i: number) => (
                                     <tr key={i} data-m="row">
                                         {td(i + 1, true)}{td(l.pid)}
-                                        {td(<>{pn(l.name, fs(5.8))}{l.expiry_date ? <span style={{ color: '#666', fontSize: compact ? fs(5.4) : fs(6.3) }}> · Exp {dmy(l.expiry_date)}</span> : null}</>)}
+                                        {td(<><span style={{ fontWeight: 700, fontSize: fs(8.8), color: '#000' }}>{pn(l.name, fs(6.6))}</span>{l.expiry_date ? <span style={{ color: '#333', fontSize: compact ? fs(6) : fs(6.6) }}> · Exp {dmy(l.expiry_date)}</span> : null}</>)}
                                         {td(isCarton(l) ? cartonCount(l).replace(' Ctn', '') : '', true)}
                                         {td(qtyFmt(l.qty), true, !prices)}{td(qtyFmt(l.bonus), true)}
                                         {prices && <>{td(money(l.tp), true)}{td(money(l.retail), true)}
@@ -718,30 +739,28 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
                                     <td colSpan={3} style={{ border: B, padding: '0.6mm 1.1mm' }}>Total ({inv.lines.length} item{inv.lines.length === 1 ? '' : 's'})</td>
                                     {td(cartons || '', true, true)}{td(qtyFmt(t.pieces), true, true)}{td(qtyFmt(t.bonus), true, true)}
                                     {prices && <><td colSpan={2} style={{ border: B }} />
-                                    {td(<span style={compact ? { fontSize: fs(6.3) } : undefined}>{money(inv.lines.reduce((a, l) => a + n(l.special_pct), 0))}%</span>, true, true)}
-                                    {td(<span style={compact ? { fontSize: fs(6.3) } : undefined}>{money(inv.lines.reduce((a, l) => a + n(l.shelf_pct), 0))}%</span>, true, true)}
+                                    {td(<span style={compact ? { fontSize: fs(7.2) } : undefined}>{money(inv.lines.reduce((a, l) => a + n(l.special_pct), 0))}%</span>, true, true)}
+                                    {td(<span style={compact ? { fontSize: fs(7.2) } : undefined}>{money(inv.lines.reduce((a, l) => a + n(l.shelf_pct), 0))}%</span>, true, true)}
                                     {td(money(n(t.gross) - n(t.special) - n(t.shelf)), true, true)}</>}
                                 </tr>
     );
     const Summary = (
-            <table style={{ marginTop: '1.5mm', fontSize: fs(6.8), width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                <colgroup>{[19, 19.5, 15, 15, 31.5].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+            <table style={{ marginTop: '1.5mm', fontSize: fs(8), color: '#000', width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                <colgroup>{[19, 17, 15, 17, 32].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
                 <tbody>
                     <tr>
                         {([['Prev Amount', t.prev_balance], ['Special Disc', n(t.special) + n(t.bill_disc)], ['Shelf Rent', t.shelf], ['Adv Amount', t.paid]] as const).map(([k, v]) => (
                             <td key={k} style={{ border: B, padding: '0.6mm 1.5mm', verticalAlign: 'middle' }}>
-                                {/* The number never shrinks; the label gives way first. */}
-                                <div className="flex items-baseline justify-between" style={{ gap: '1.2mm' }}>
-                                    <span style={{ color: '#333', whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{k}</span>
-                                    <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0, fontWeight: 600 }}>{money(v)}</span>
-                                </div>
+                                {/* Label above, amount below: both in full, both easy to read. */}
+                                <div style={{ color: '#000', fontWeight: 600, fontSize: fs(7.2), whiteSpace: 'nowrap', lineHeight: 1.15 }}>{k}</div>
+                                <div style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontWeight: 800, fontSize: fs(8.8), textAlign: 'right', lineHeight: 1.2 }}>{money(v)}</div>
                             </td>
                         ))}
                         <td style={{ border: B, padding: '0.5mm 1.5mm', verticalAlign: 'middle' }}>
                             <div className="flex items-center justify-between" style={{ gap: '1.5mm' }}>
-                                <span style={{ fontWeight: 700, fontSize: fs(6.4), whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>T. Remaining Balance</span>
+                                <span style={{ fontWeight: 800, fontSize: fs(7.6), lineHeight: 1.1 }}>T. Remaining<br />Balance</span>
                                 <span style={{
-                                    color: '#fff', background: remaining > 0.005 ? '#c62828' : '#2e7d32', fontWeight: 800, fontSize: fs(9),
+                                    color: '#fff', background: remaining > 0.005 ? '#c62828' : '#2e7d32', fontWeight: 800, fontSize: fs(10),
                                     padding: '0.2mm 1.4mm', borderRadius: '0.8mm', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', lineHeight: 1.25, flexShrink: 0,
                                 }}>{money(remaining)}</span>
                             </div>
@@ -755,7 +774,7 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
                 <div style={{ border: '0.35mm solid #222', padding: '1.3mm 2mm', marginTop: '2mm' }}>
                     <img src="/brand/inv-shops-banner.png" alt="" style={{ width: '100%', aspectRatio: '2960 / 112', height: 'auto', display: 'block' }} />
                 </div>
-                <div style={{ border: '0.35mm solid #222', borderTop: 0, padding: '1mm 2mm', fontSize: fs(7.3), lineHeight: 1.35 }}>{pf.distribution_detail || SOLE_DISTRIBUTORS}</div>
+                <div style={{ border: '0.35mm solid #222', borderTop: 0, padding: '1mm 2mm', fontSize: fs(7.6), fontWeight: 500, color: '#000', lineHeight: 1.35 }}>{pf.distribution_detail || SOLE_DISTRIBUTORS}</div>
                 <img src={region.code === 'SKD' ? '/brand/inv-terms-skd.png' : '/brand/inv-terms-glt.png'} alt="" style={{ width: '100%', aspectRatio: '3024 / 216', height: 'auto', display: 'block', marginTop: '0.8mm' }} />
                 <div className="flex justify-between" style={{ marginTop: mm(6, 4), fontSize: fs(8), fontWeight: 600 }}>
                     <div style={{ width: mm(58, 48), borderTop: '0.3mm solid #222', textAlign: 'center', paddingTop: '0.6mm' }}>Store Manager</div>
@@ -770,7 +789,7 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
                 </div>
             </div>
     );
-    const tbl = { fontSize: fs(7.5), width: '100%', borderCollapse: 'collapse', tableLayout: compact ? 'fixed' : undefined } as React.CSSProperties;
+    const tbl = { fontSize: fs(8.2), color: '#000', width: '100%', borderCollapse: 'collapse', tableLayout: compact ? 'fixed' : undefined } as React.CSSProperties;
 
     return (
         <>
@@ -785,6 +804,7 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
                 <div data-m="foot">{Foot}</div>
             </div>
 
+            <div className="inv-zoom" style={{ ['--inv-z' as any]: screenZoom }}>
             {pages.map((idx, pi) => {
                 const last = pi === pages.length - 1;
                 return (
@@ -805,6 +825,7 @@ function Sheet({ inv, paper, prices = true }: { inv: Invoice; paper: { w: number
                     </div>
                 );
             })}
+            </div>
         </>
     );
 }

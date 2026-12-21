@@ -3,7 +3,7 @@
  * Each page is captured as a picture, so nothing can shift or be cut off.
  *
  * EVERY print in the system is A5 PORTRAIT — 148 mm wide × 210 mm high —
- * with a 6 mm margin (@page size: 148mm 210mm; margin: 6mm). Each picture is
+ * with a 6 mm margin, drawn at that true size at the top of the printer's paper. Each picture is
  * scaled down to fit inside the margins, width AND height, so a page never
  * spills onto a second sheet; a window prints on one single A5 page. PDFs are
  * the same A5 portrait pages. Elements marked `data-no-print` (the print
@@ -52,14 +52,18 @@ export async function printImages(pages: string[], quality = 0.92, paper: Paper 
         urls.push(up, turned);
         body.push(`<div class="pg ${wide ? 'wide' : 'tall'}"><img class="u" src="${up}"><img class="r" src="${turned}"></div>`);
     }
-    // A5 portrait, sent to the printer as that exact size, with a 6 mm margin;
-    // each picture fits inside the margins (width and height) — one picture, one sheet.
+    // The paper is left to the printer (@page size: auto) and each sheet is drawn at its
+    // TRUE size (e.g. A5 148 x 210 mm, 6 mm margin) at the TOP of the page, centred
+    // across it. A fixed A5 page size made Chrome centre the A5 page on the printer's
+    // A4 paper, so on A5 paper fed in the middle of the tray the print started ~45 mm
+    // down and its bottom was cut off. Now it starts at the top whether the printer
+    // is set to A4 or A5.
     const m = PRINT_MARGIN_MM;
-    const page = `@page { size: ${paper.w}mm ${paper.h}mm; margin: ${m}mm; }`;
+    const page = `@page { size: auto; margin: 0; }`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 ${page}
 html, body { margin: 0; padding: 0; background: #fff; }
-.pg { width: ${paper.w - 2 * m}mm; height: ${paper.h - 2 * m - 0.5}mm; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; break-after: page; page-break-after: always; }
+.pg { box-sizing: border-box; width: ${paper.w}mm; height: ${paper.h - 1}mm; padding: ${m}mm; margin: 0 auto; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; break-after: page; page-break-after: always; }
 .pg:last-child { break-after: auto; page-break-after: auto; }
 .pg img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }
 .pg .r { display: none; }
