@@ -99,7 +99,7 @@ export function closeTradeWindow() {
 export const LABEL = 'text-[13px] font-bold tracking-tight text-[#1b1f4b] whitespace-nowrap';
 // No width here: callers size each field (w-full in grids, fixed px in rows) so
 // two width utilities never fight over the same element.
-export const FIELD = 'h-8 min-w-0 rounded-md border px-2.5 text-[13.5px] font-semibold tabular-nums outline-none transition-shadow';
+export const FIELD = 'h-8 min-w-0 rounded-md border px-2.5 text-[14.5px] font-semibold tabular-nums outline-none transition-shadow';
 export const EDIT = `${FIELD} border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200`;
 export const READ = `${FIELD} border-slate-300 bg-[#ececf3] text-slate-700`;
 
@@ -305,7 +305,7 @@ export function Modal({ title, onClose, children, wide = false, large = false, x
         <div style={{ zIndex: 50 + depth }}
             className={`fixed inset-0 flex items-center justify-center p-4 print:static print:bg-white print:p-0 ${depth === 0 ? 'bg-slate-900/40 backdrop-blur-[1px]' : 'bg-slate-900/25'}`}>
             <div className={`flex max-h-[calc(100vh-2rem)] w-full ${full ? 'h-[calc(100vh-2rem)] max-w-[min(96vw,1600px)]' : xl ? 'h-[calc(100vh-2rem)] max-w-6xl' : large ? 'max-w-6xl' : wide ? 'max-w-4xl' : small ? 'max-w-lg' : 'max-w-2xl'} flex-col overflow-hidden rounded-xl border border-slate-400 bg-white shadow-[0_24px_60px_-12px_rgba(15,23,42,0.55)] print:max-h-none print:border-0 print:shadow-none`}>
-                <div className="flex items-center justify-between bg-gradient-to-r from-[#3b3f8f] to-[#5a5fc4] px-4 py-2 text-white print:hidden">
+                <div className="trade-titlebar trade-modalbar flex items-center justify-between px-4 py-2 text-white print:hidden">
                     <span className="text-[13.5px] font-semibold">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( {title} )</span>
                     <button type="button" onClick={onClose} className="rounded p-1 hover:bg-white/20" aria-label="Close"><X size={16} /></button>
                 </div>
@@ -718,15 +718,15 @@ function ProductDetailWindow({ companies, reloadCompanies, initialName, askClose
                                 onDragOver={(e) => e.preventDefault()}
                                 onDrop={(e) => { e.preventDefault(); pickImage(e.dataTransfer.files[0]); }}
                                 title="Click or drop a picture"
-                                className="flex h-[118px] w-full items-center justify-center overflow-hidden rounded-sm border border-slate-500 bg-white text-[12px] font-semibold text-slate-400 hover:bg-slate-50">
+                                className="flex h-[118px] w-full items-center justify-center overflow-hidden rounded-sm border border-slate-500 bg-white text-[13px] font-semibold text-slate-400 hover:bg-slate-50">
                                 {preview ? <img src={preview} alt="Product" className="h-full w-full object-contain" /> : 'No Picture'}
                             </button>
                             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0])} />
                             <div className="flex w-full gap-1.5">
                                 <button type="button" onClick={() => fileRef.current?.click()}
-                                    className="h-7 flex-1 rounded-sm border border-slate-500 bg-gradient-to-b from-white to-[#e2e2e8] text-[12px] font-bold text-slate-800 hover:to-[#d4d4dc]">Browse</button>
+                                    className="h-7 flex-1 rounded-sm border border-slate-500 bg-gradient-to-b from-white to-[#e2e2e8] text-[13px] font-bold text-slate-800 hover:to-[#d4d4dc]">Browse</button>
                                 <button type="button" onClick={clearImage} disabled={!preview}
-                                    className="h-7 flex-1 rounded-sm border border-slate-500 bg-gradient-to-b from-white to-[#e2e2e8] text-[12px] font-bold text-slate-800 hover:to-[#d4d4dc] disabled:opacity-40">Remove</button>
+                                    className="h-7 flex-1 rounded-sm border border-slate-500 bg-gradient-to-b from-white to-[#e2e2e8] text-[13px] font-bold text-slate-800 hover:to-[#d4d4dc] disabled:opacity-40">Remove</button>
                             </div>
                         </div>
                     </div>
@@ -1318,7 +1318,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                 <span className={`${LABEL} flex items-center justify-between gap-1`}>
                     Area
                     <button type="button" onClick={addArea}
-                        className="h-7 rounded border border-[#c9a77a] bg-gradient-to-b from-[#fff3e2] to-[#ffdcb5] px-2 text-[12px] font-bold text-slate-800 hover:to-[#ffcf9a]">Add</button>
+                        className="h-7 rounded border border-[#c9a77a] bg-gradient-to-b from-[#fff3e2] to-[#ffdcb5] px-2 text-[13px] font-bold text-slate-800 hover:to-[#ffcf9a]">Add</button>
                 </span>
                 <select value={f.area} onChange={(e) => setF((c) => ({ ...c, area: e.target.value }))} className={COA_SELECT}>
                     <option value="">Select any one</option>
@@ -1353,7 +1353,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         <option value="">Not set</option>
                         {CUSTOMER_CLASSES.concat(f.cls && !CUSTOMER_CLASSES.includes(f.cls) ? [f.cls] : []).map((x) => <option key={x} value={x}>{x}</option>)}
                     </select>
-                    <span className="col-span-4 text-[12px] font-semibold text-slate-500">A sale that takes the balance over this asks before saving.</span>
+                    <span className="col-span-4 text-[13px] font-semibold text-slate-500">A sale that takes the balance over this asks before saving.</span>
                 </>}
             </div>
         </fieldset>
@@ -2403,7 +2403,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
             <div className={mode !== 'invoice' ? 'hidden' : 'print:hidden'}>
             <FitStage width={STAGE_W} height={STAGE_H} className="flex flex-col overflow-hidden">
             {/* Window caption */}
-            <div className="flex shrink-0 items-center gap-2 border-b border-[#9da1d8] bg-gradient-to-r from-[#c9d6f5] via-[#dfe7fb] to-[#c9d6f5] px-3 py-1 print:hidden">
+            <div className="flex shrink-0 items-center gap-2 trade-titlebar border-b px-3 py-1.5 print:hidden">
                 <span className="flex h-5 w-5 items-center justify-center rounded bg-emerald-600 text-[10px] font-black text-white">AQ</span>
                 <span className="text-[13px] font-semibold text-slate-800">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( {counter ? 'Counter Sale' : 'Sale Invoice'} )</span>
             </div>
@@ -2434,13 +2434,13 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         {slabSch && !(slabAll && slabGiven === num(slabSch.disc_pct)) && (
                             <span className="flex shrink-0 items-center gap-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[13px] font-semibold text-amber-900">
                                 Bill slab: {slabSch.offer}
-                                <button type="button" onClick={giveSlab} className="rounded bg-amber-600 px-2 text-[12px] font-bold text-white hover:bg-amber-700">Give {num(slabSch.disc_pct)}%</button>
+                                <button type="button" onClick={giveSlab} className="rounded bg-amber-600 px-2 text-[13px] font-bold text-white hover:bg-amber-700">Give {num(slabSch.disc_pct)}%</button>
                             </span>
                         )}
                         {slabGiven > 0 && (
                             <span className="flex shrink-0 items-center gap-1.5 rounded border border-slate-300 bg-white px-2 py-0.5 text-[12.5px] text-slate-700">
                                 Slab {slabGiven}% {slabSch && num(slabSch.disc_pct) === slabGiven ? 'given' : <b className="text-red-700">given — bill no longer qualifies</b>}
-                                <button type="button" onClick={undoSlab} className="text-[12px] text-[#1f2bd6] underline">Undo</button>
+                                <button type="button" onClick={undoSlab} className="text-[13px] text-[#1f2bd6] underline">Undo</button>
                             </span>
                         )}
                         {quoteRef.current && <span className="shrink-0 rounded bg-indigo-100 px-2 py-0.5 text-[12.5px] font-semibold text-indigo-800">From quotation {quoteRef.current.no}</span>}
@@ -2474,11 +2474,11 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                     <span className={LABEL}>{unit === 'CARTON' ? 'Pcs/Ctn' : 'Packing'}</span>
                     <span className={LABEL}>Bon(U)</span>
                     <span className={LABEL}>Unit TP</span>
-                    <span className={`${LABEL} text-[11px] !whitespace-normal leading-[1.1]`} title="Special Discount %">Special Disc %</span>
-                    <span className={`${LABEL} text-[11px] !whitespace-normal leading-[1.1]`} title="Shelf Rent % — what the shop charges to keep the product on its shelf">Shelf Rent %</span>
+                    <span className={`${LABEL} text-[13px] !whitespace-normal leading-[1.1]`} title="Special Discount %">Special Disc %</span>
+                    <span className={`${LABEL} text-[13px] !whitespace-normal leading-[1.1]`} title="Shelf Rent % — what the shop charges to keep the product on its shelf">Shelf Rent %</span>
                     <span className={LABEL}>Retail Rate</span>
                     <span className={LABEL} title="Special Discount amount">Disc Amt.</span>
-                    <span className={`${LABEL} text-[11px]`} title="Shelf Rent amount">Shelf Rent Amt.</span>
+                    <span className={`${LABEL} text-[13px]`} title="Shelf Rent amount">Shelf Rent Amt.</span>
                     <span className={LABEL}>Sub Total</span>
 
                     <button type="button" onClick={() => openFindProduct()}
@@ -2522,12 +2522,12 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         <div className="min-h-0 flex-1 overflow-auto">
                             {/* Widths are inline on <col> AND the header cells so the
                                 fixed layout can never collapse Product Name. */}
-                            <table className="w-full table-fixed border-collapse border-b border-slate-500 text-[12px]">
+                            <table className="w-full table-fixed border-collapse border-b border-slate-500 text-[13px]">
                                 <colgroup>
                                     {GRID_COLS.map((c) => <col key={c.h} style={c.w ? { width: c.w } : undefined} />)}
                                 </colgroup>
                                 <thead className="sticky top-0 z-10">
-                                    <tr className="bg-gradient-to-b from-white to-[#e9e9f1] text-left text-[12px] font-bold text-slate-800">
+                                    <tr className="bg-gradient-to-b from-white to-[#e9e9f1] text-left text-[13px] font-bold text-slate-800">
                                         {GRID_COLS.map((c) => (
                                             <th key={c.h} style={c.w ? { width: c.w } : undefined}
                                                 className={`overflow-hidden whitespace-nowrap border-b border-r border-slate-400 px-1.5 py-1.5 ${c.right ? 'text-right' : ''}${thFit(c.h)}`}>{c.h}</th>
@@ -2541,7 +2541,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                                             {[i + 1, l.code, pn(l.name), ymd(l.expiry), lineCartons(l), fmt(l.qty), l.bonus ? fmt(l.bonus) : '', fmt(l.tp), fmt(l.retail),
                                               fmt(lineGross(l)), l.discPct ? fmt(l.discPct) : '', l.shelfPct ? fmt(l.shelfPct) : '', lineDisc(l) ? fmt(lineDisc(l)) : '', fmt(lineNet(l))].map((v, k) => (
                                                 <td key={k} title={k === 2 ? String(v) : undefined}
-                                                    className={`overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 ${k === 2 ? 'font-semibold tracking-tight' : ''} ${k === 3 ? 'text-[11px] tracking-tight' : ''} ${GRID_COLS[k].right ? 'text-right' : ''}`}>{v}</td>
+                                                    className={`overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 ${k === 2 ? 'font-semibold tracking-tight' : ''} ${k === 3 ? 'text-[13px] tracking-tight' : ''} ${GRID_COLS[k].right ? 'text-right' : ''}`}>{v}</td>
                                             ))}
                                         </tr>
                                     ))}
@@ -2555,10 +2555,10 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                             </table>
                         </div>
                         {/* Keyboard shortcuts — a quiet strip in the grid's background. */}
-                        <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-t border-slate-400/40 px-3 py-1.5 text-[12px] font-medium text-slate-600/90">
+                        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-400/40 px-3 py-1.5 text-[12px] font-medium text-slate-600/90">
                             {SHORTCUTS.map(([k, label]) => (
                                 <span key={k} className="flex items-center gap-1.5">
-                                    <kbd className="rounded border border-slate-400/70 bg-white/60 px-1.5 py-px font-sans text-[11px] font-bold text-slate-700 shadow-[0_1px_0_rgba(0,0,0,0.15)]">{k}</kbd>
+                                    <kbd className="rounded border border-slate-400/70 bg-white/60 px-1.5 py-px font-sans text-[12px] font-bold text-slate-700 shadow-[0_1px_0_rgba(0,0,0,0.15)]">{k}</kbd>
                                     {label}
                                 </span>
                             ))}
@@ -2722,7 +2722,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                             {saving ? <Loader2 size={14} className="animate-spin" /> : <><span className="underline">S</span>ave</>}
                         </button>
                         {/* Save & Print straight from the window (no preview step); every print is A5 portrait. */}
-                        <span className="flex h-9 items-center px-1 text-[12px] font-semibold text-slate-600" title="Every print is A5 portrait, 148 × 210 mm">A5 portrait</span>
+                        <span className="flex h-9 items-center px-1 text-[13px] font-semibold text-slate-600" title="Every print is A5 portrait, 148 × 210 mm">A5 portrait</span>
                         {/* Print: the invoice (saves it first, Ctrl+P) or the window as shown. */}
                         <PrintChoiceButton className={ACTION_BTN} choices={[
                             { label: 'Invoice — with prices', onClick: () => saveInvoice(true), disabled: saving || saveMissing.length > 0, hint: saveHint || 'Save and print the invoice (Ctrl+P)' },
@@ -3055,7 +3055,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         <div className="flex items-start justify-between border-b-2 border-slate-800 pb-2">
                             <div>
                                 <div className="text-[22px] font-black tracking-tight">AL-QAVI TRADERS</div>
-                                <div className="text-[12px] font-semibold uppercase tracking-widest text-slate-500">Sale Invoice</div>
+                                <div className="text-[13px] font-semibold uppercase tracking-widest text-slate-500">Sale Invoice</div>
                             </div>
                             <div className="text-right text-[13px]">
                                 <div><span className="text-slate-500">Invoice No.</span> <b className="font-mono">{invoiceNo}</b></div>
@@ -3175,7 +3175,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                                             title={`${r.sale_id}${num(r.late_days) > 0 ? ` — LATE: ${fmt(num(r.owed))} not paid, ${r.late_days} days after the due date ${ymd(r.due)}` : num(r.owed) > 0 ? ` — ${fmt(num(r.owed))} due by ${ymd(r.due)}` : ''} — click for Print / Sale Return`}>
                                             {[r.sale_id, ymd(r.date), r.staff, r.acc_id, r.acc_name, r.company || '', num(r.cartons) ? fmt(num(r.cartons)) : '', fmt(num(r.amount)), num(r.disc) ? fmt(num(r.disc)) : '0', num(r.shelf) ? fmt(num(r.shelf)) : '0',
                                               fmt(num(r.net)), fmt(num(r.pre_bal)), fmt(num(r.total)), fmt(num(r.paid)), fmt(num(r.balance))].map((v, k) => (
-                                                <td key={k} title={tip(v)} className="overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 text-[11px] font-normal tracking-tight">{v}</td>
+                                                <td key={k} title={tip(v)} className="overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 text-[13px] font-normal tracking-tight">{v}</td>
                                             ))}
                                         </tr>
                                     ))}
@@ -3326,7 +3326,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                                 <legend className="px-1.5 text-[20px] font-black tracking-tight text-[#1f2bd6]">Sale Return (Random)</legend>
                                 <div className="grid grid-cols-[1.15fr_0.8fr_2fr_0.85fr_0.85fr_0.6fr_0.6fr] items-end gap-x-2 gap-y-0.5">
                                     <span className={LABEL}>Sale.Return Inv.</span><span className={LABEL}>Product ID</span><span className={LABEL}>Product Name</span>
-                                    <span className={LABEL}>Sale Rate</span><span className={LABEL}>Retail Rate</span><span className={`${LABEL} text-[11px]`}>Special Disc %</span><span className={`${LABEL} text-[11px]`}>Shelf Rent %</span>
+                                    <span className={LABEL}>Sale Rate</span><span className={LABEL}>Retail Rate</span><span className={`${LABEL} text-[13px]`}>Special Disc %</span><span className={`${LABEL} text-[13px]`}>Shelf Rent %</span>
                                     <ReadBox value={rrPick?.invoice_no || ''} className="font-mono" />
                                     <ReadBox value={rrPick?.pid || ''} />
                                     <ReadBox value={pn(rrPick?.name)} />

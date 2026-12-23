@@ -89,7 +89,7 @@ export default function TradeCashShortExcess({ kind }: { kind: 'access' | 'short
     return (
         <div className="h-screen overflow-hidden font-sans text-slate-900" style={{ background: C.bg }}>
             <FitStage width={980} height={rows ? 640 : 380} className="flex flex-col overflow-hidden">
-                <div className="flex shrink-0 items-center gap-2 border-b border-[#9da1d8] bg-gradient-to-r from-[#c9d6f5] via-[#dfe7fb] to-[#c9d6f5] px-3 py-1">
+                <div className="flex shrink-0 items-center gap-2 trade-titlebar border-b px-3 py-1.5">
                     <span className="flex h-5 w-5 items-center justify-center rounded bg-emerald-600 text-[10px] font-black text-white">AQ</span>
                     <span className="text-[13px] font-semibold text-slate-800">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( {C.win} )</span>
                 </div>

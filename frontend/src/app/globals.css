@@ -188,3 +188,85 @@
   html, body { background: #fff !important; color: #000; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   High-contrast theme for every Trade window (user request 2026-12-23: "not
+   clearly visible"). Modelled on the shop's desktop program: red title bar with
+   white text, light grey window, white panels, dark field borders, black text.
+   Applies on screen only; printed invoices have their own pages.
+   ───────────────────────────────────────────────────────────────────────────── */
+@media screen {
+  [data-trade-ui] { color: #000; }
+
+  /* Title bar (windows and pop-ups): red band, bold white title. */
+  .trade-titlebar {
+    background: linear-gradient(to bottom, #e23a3f, #c0181e) !important;
+    border-color: #7d0c10 !important;
+    color: #fff !important;
+  }
+  .trade-titlebar:not(.trade-modalbar) > span:last-child,
+  .trade-titlebar:not(.trade-modalbar) > span:last-child *,
+  .trade-modalbar > span:first-child {
+    color: #fff !important;
+    font-size: 16px !important;
+    font-weight: 800 !important;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
+  }
+  .trade-titlebar:not(.trade-modalbar) > span:first-child { background: #fff !important; color: #c0181e !important; }
+
+  /* Window and panel backgrounds: light grey window, near-white panels. */
+  [data-trade-ui] .bg-\[\#c9c9f9\],
+  [data-trade-ui] .bg-\[\#dfe3f6\] { background-color: #e9ecf2 !important; }
+  [data-trade-ui] .bg-\[\#d9d9fb\],
+  [data-trade-ui] .bg-\[\#dcdcf7\],
+  [data-trade-ui] .bg-\[\#e4e4fb\],
+  [data-trade-ui] .bg-\[\#ececfd\] { background-color: #f7f8fb !important; }
+  [data-trade-ui] .border-\[\#9da1d8\] { border-color: #6f7fae !important; }
+
+  /* Text: no pale grey anywhere — everything reads dark. */
+  [data-trade-ui] .text-slate-300 { color: #6b7280 !important; }
+  [data-trade-ui] .text-slate-400 { color: #4b5563 !important; }
+  [data-trade-ui] .text-slate-500 { color: #374151 !important; }
+  [data-trade-ui] .text-slate-600 { color: #1f2937 !important; }
+  [data-trade-ui] .text-slate-700,
+  [data-trade-ui] .text-slate-800,
+  [data-trade-ui] .text-\[\#1b1f4b\] { color: #000 !important; }
+  [data-trade-ui] .font-medium { font-weight: 600 !important; }
+
+  /* Borders: dark enough to see where every box is. */
+  [data-trade-ui] .border-slate-200,
+  [data-trade-ui] .border-slate-300 { border-color: #8b93a3 !important; }
+  [data-trade-ui] .border-slate-400,
+  [data-trade-ui] .border-slate-500 { border-color: #4b5563 !important; }
+
+  /* Fields: dark border, black bold text, readable placeholder. */
+  [data-trade-ui] input:not([type=checkbox]):not([type=radio]):not([type=range]),
+  [data-trade-ui] select,
+  [data-trade-ui] textarea {
+    border-color: #4b5563 !important;
+    color: #000 !important;
+    font-weight: 600;
+  }
+  [data-trade-ui] input:focus:not([type=checkbox]):not([type=radio]),
+  [data-trade-ui] select:focus,
+  [data-trade-ui] textarea:focus {
+    border-color: #1d4ed8 !important;
+    box-shadow: 0 0 0 2px rgba(29, 78, 216, .35) !important;
+    outline: none;
+  }
+  [data-trade-ui] input::placeholder,
+  [data-trade-ui] textarea::placeholder { color: #5b6270 !important; opacity: 1; font-weight: 500; }
+  [data-trade-ui] input:disabled,
+  [data-trade-ui] select:disabled,
+  [data-trade-ui] textarea:disabled { opacity: 1 !important; color: #222 !important; -webkit-text-fill-color: #222; }
+
+  /* Buttons: outlined in dark grey, bold black text; disabled still legible. */
+  [data-trade-ui] button { font-weight: 700; }
+  [data-trade-ui] button.border,
+  [data-trade-ui] button[class*="border-"] { border-color: #6b7280; }
+  [data-trade-ui] button:disabled { color: #5b6270 !important; opacity: 1 !important; }
+
+  /* Grids: dark header text, visible lines. */
+  [data-trade-ui] th { color: #000 !important; font-weight: 700 !important; }
+  [data-trade-ui] td { color: inherit; }
+}

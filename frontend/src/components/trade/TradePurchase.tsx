@@ -44,8 +44,8 @@ type Prod = { id: string; code: string; name: string; company: string; packing: 
 type Line = { product: Prod; qty: number; bonus: number; expiry: string | null; pur: number; sale: number; retail: number };
 const EMPTY = { qtyC: '', qtyU: '', bonus: '', value: '', pur: '', retail: '', sr: '', sale: '' };
 
-const SMALL = `${EDIT} h-7 w-full px-1.5 text-right !text-[12px] !font-normal`;
-const RO = `${FIELD} flex h-7 w-full items-center justify-end border-[#e6b98a] bg-[#ffe3c7] px-1.5 !text-[12px] !font-normal text-slate-800`;
+const SMALL = `${EDIT} h-7 w-full px-1.5 text-right !text-[14px] !font-semibold`;
+const RO = `${FIELD} flex h-7 w-full items-center justify-end border-[#e6b98a] bg-[#ffe3c7] px-1.5 !text-[14px] !font-semibold text-slate-800`;
 
 export default function TradePurchase() {
     const [ask, setAsk] = useState<null | { msg: string; yes: () => void }>(null);
@@ -312,13 +312,13 @@ export default function TradePurchase() {
     const vRows = view?.rows || [];
 
     const closeWindow = () => askClose(closeTradeWindow, lines.length ? 'The purchase is not saved. Do you want to Close the Form ?' : undefined);
-    const lbl = 'whitespace-nowrap text-[11.5px] font-medium text-[#1b1f4b]';
+    const lbl = 'whitespace-nowrap text-[13px] font-bold text-[#1b1f4b]';
     const findBtn = 'h-7 shrink-0 rounded-md border border-[#c9b85a] bg-gradient-to-b from-[#ffffd6] to-[#f4ef9c] px-2.5 text-[12px] font-semibold text-slate-800 shadow-sm hover:to-[#ece27a] active:translate-y-px';
 
     return (
         <div className="h-screen overflow-hidden bg-[#c9c9f9] font-sans text-slate-900">
-            <FitStage width={1360} height={720} className="flex flex-col overflow-hidden">
-            <div className="flex shrink-0 items-center gap-2 border-b border-[#9da1d8] bg-gradient-to-r from-[#c9d6f5] via-[#dfe7fb] to-[#c9d6f5] px-3 py-1">
+            <FitStage width={1360} height={740} className="flex flex-col overflow-hidden">
+            <div className="flex shrink-0 items-center gap-2 trade-titlebar border-b px-3 py-1.5">
                 <span className="flex h-5 w-5 items-center justify-center rounded bg-emerald-600 text-[10px] font-black text-white">AQ</span>
                 <span className="text-[13px] font-semibold text-slate-800">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( Purchase Product )</span>
             </div>
@@ -330,11 +330,11 @@ export default function TradePurchase() {
                         <button type="button" onClick={() => setFindProd(true)} className={findBtn}>Find Product</button>
                         <input ref={codeRef} value={code} onChange={(ev) => { setCode(ev.target.value); if (prod) setProd(null); }}
                             onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); if (code.trim()) loadProduct(code.trim()); else setFindProd(true); } }}
-                            placeholder="PID / bar code" className={`${EDIT} h-7 w-full !text-[12px] !font-normal`} />
+                            placeholder="PID / bar code" className={`${EDIT} h-7 w-full !text-[14px] !font-semibold`} />
                         <span className={`${lbl} pl-1`}>Exp Date</span>
                         <input type="checkbox" checked={expOn} onChange={(ev) => setExpOn(ev.target.checked)} title="Product has an expiry date" className="h-4 w-4 accent-[#3b3f8f]" />
                         <input type="date" value={exp} disabled={!expOn} onChange={(ev) => ev.target.value && setExp(ev.target.value)}
-                            className={`${FIELD} h-7 w-full !text-[12px] !font-normal ${expOn ? 'border-emerald-300 bg-[#e3fbe3]' : 'border-slate-300 bg-[#ececf3] text-slate-400'}`} />
+                            className={`${FIELD} h-7 w-full !text-[14px] !font-semibold ${expOn ? 'border-emerald-300 bg-[#e3fbe3]' : 'border-slate-300 bg-[#ececf3] text-slate-400'}`} />
                         <div className={`${RO} !justify-start !font-semibold`} title={prod?.name}>{pn(prod?.name)}</div>
                         <div className={`${RO} !justify-start`} title={prod?.company}>{prod?.company || ''}</div>
                     </div>
@@ -368,23 +368,23 @@ export default function TradePurchase() {
                                 <div className="grid grid-cols-[96px_140px_auto_150px_minmax(0,1fr)] items-center gap-2">
                                     <button type="button" onClick={() => setFinder({ target: 'sup', q: '' })} className={findBtn}>Find Supp</button>
                                     <input value={supCode} onChange={(ev) => { setSupCode(ev.target.value); if (sup) setSup(null); }}
-                                        onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); resolveSup('sup'); } }} placeholder="Supplier ID" className={`${EDIT} h-7 w-full !text-[12px] !font-normal`} />
+                                        onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); resolveSup('sup'); } }} placeholder="Supplier ID" className={`${EDIT} h-7 w-full !text-[14px] !font-semibold`} />
                                     <span className={lbl}>Date</span>
-                                    <input type="date" value={date} max={today()} onChange={(ev) => ev.target.value && setDate(ev.target.value)} className={`${EDIT} h-7 w-full !text-[12px] !font-normal`} />
-                                    <ReadBox value={sup ? sup.name : ''} className="h-7 !text-[12px] !font-normal" />
+                                    <input type="date" value={date} max={today()} onChange={(ev) => ev.target.value && setDate(ev.target.value)} className={`${EDIT} h-7 w-full !text-[14px] !font-semibold`} />
+                                    <ReadBox value={sup ? sup.name : ''} className="h-7 !text-[14px] !font-semibold" />
                                 </div>
                                 <div className="grid grid-cols-[minmax(0,1.2fr)_repeat(6,minmax(0,1fr))_minmax(0,1.6fr)] items-end gap-2">
                                     {['Bill.No', 'Extra Disc', 'Freight', 'Fare', 'Goods', 'Extra Tax Amt', 'Paid Cash', 'Staff'].map((h) => (
                                         <span key={h} className={lbl} title={h === 'Freight' ? 'Freight (city to city)' : undefined}>{h}</span>
                                     ))}
-                                    <input value={billNo} onChange={(ev) => setBillNo(ev.target.value)} maxLength={50} className={`${EDIT} h-7 w-full !text-[12px] !font-normal`} />
+                                    <input value={billNo} onChange={(ev) => setBillNo(ev.target.value)} maxLength={50} className={`${EDIT} h-7 w-full !text-[14px] !font-semibold`} />
                                     <input value={extraDisc} onChange={(ev) => setExtraDisc(ev.target.value.replace(/[^\d.]/g, ''))} className={SMALL} />
                                     <input value={freight} onChange={(ev) => setFreight(ev.target.value.replace(/[^\d.]/g, ''))} title="Freight (city to city)" className={SMALL} />
                                     <input value={fare} onChange={(ev) => setFare(ev.target.value.replace(/[^\d.]/g, ''))} title="Fare" className={SMALL} />
                                     <input value={goods} onChange={(ev) => setGoods(ev.target.value.replace(/[^\d.]/g, ''))} title="Goods" className={SMALL} />
                                     <input value={tax} onChange={(ev) => setTax(ev.target.value.replace(/[^\d.]/g, ''))} className={SMALL} />
                                     <input value={paid} onChange={(ev) => setPaid(ev.target.value.replace(/[^\d.]/g, ''))} className={SMALL} />
-                                    <select value={staffId} onChange={(ev) => setStaffId(ev.target.value)} className={`${COA_SELECT} h-7 !text-[12px] !font-normal`}>
+                                    <select value={staffId} onChange={(ev) => setStaffId(ev.target.value)} className={`${COA_SELECT} h-7 !text-[14px] !font-semibold`}>
                                         <option value="">Select any one</option>
                                         {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                                     </select>
@@ -395,15 +395,15 @@ export default function TradePurchase() {
                                     <input value={cardAmt} onChange={(ev) => setCardAmt(ev.target.value.replace(/[^\d.]/g, ''))} title="Part of the bill paid with a company credit card" className={SMALL} />
                                     <select value={cardAcc} onChange={(ev) => setCardAcc(ev.target.value)} disabled={!cardAccounts.length}
                                         title={cardAccounts.length ? 'The card account is credited; the card tax goes to the Credit Card Profit & Loss' : 'No account with "Card" in its name in the Chart of Account'}
-                                        className={`${COA_SELECT} h-7 !text-[12px] !font-normal ${num(cardAmt) > 0 ? '' : 'opacity-70'}`}>
+                                        className={`${COA_SELECT} h-7 !text-[14px] !font-semibold ${num(cardAmt) > 0 ? '' : 'opacity-70'}`}>
                                         <option value="">{cardAccounts.length ? 'Select any one' : 'No card accounts'}</option>
                                         {cardAccounts.map((a) => <option key={a.id} value={a.id}>{a.acc_id} {a.name}</option>)}
                                     </select>
                                     <input value={cardPct} onChange={(ev) => setCardPct(ev.target.value.replace(/[^\d.]/g, ''))} title="Bank's tax on the card payment" className={SMALL} />
-                                    <input value={sellerName} onChange={(ev) => setSellerName(ev.target.value)} maxLength={150} placeholder="Who sold" className={`${EDIT} h-7 w-full !text-[12px] !font-normal`} />
-                                    <input value={buyerName} onChange={(ev) => setBuyerName(ev.target.value)} maxLength={150} placeholder="Who bought" className={`${EDIT} h-7 w-full !text-[12px] !font-normal`} />
+                                    <input value={sellerName} onChange={(ev) => setSellerName(ev.target.value)} maxLength={150} placeholder="Who sold" className={`${EDIT} h-7 w-full !text-[14px] !font-semibold`} />
+                                    <input value={buyerName} onChange={(ev) => setBuyerName(ev.target.value)} maxLength={150} placeholder="Who bought" className={`${EDIT} h-7 w-full !text-[14px] !font-semibold`} />
                                     <div title={billCompanies.join(', ')}
-                                        className={`flex h-7 items-center truncate rounded px-1.5 text-[11px] font-semibold ${billCompanies.length > 1 ? 'bg-amber-100 text-amber-900' : 'text-slate-500'}`}>
+                                        className={`flex h-7 items-center truncate rounded px-1.5 text-[12.5px] font-semibold ${billCompanies.length > 1 ? 'bg-amber-100 text-amber-900' : 'text-slate-500'}`}>
                                         {billCompanies.length > 1 ? `Saves as ${billCompanies.length} purchases (one per company)` : billCompanies[0] ? `Company: ${billCompanies[0]}` : ''}
                                     </div>
                                 </div>
@@ -416,7 +416,7 @@ export default function TradePurchase() {
 
                         {/* Lines */}
                         <div className="min-h-0 flex-[3] overflow-auto rounded border border-slate-500 bg-[#8a8a8a]">
-                            <table className="w-full table-fixed border-collapse bg-white text-[11.5px]">
+                            <table className="w-full table-fixed border-collapse bg-white text-[13px]">
                                 <colgroup>{[4, 6.5, 20, 5.5, 5, 6.5, 5.5, 8.5, 7.5, 7.5, 7.5, 8.5, 7.5].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
                                 <thead className="sticky top-0 bg-gradient-to-b from-white to-[#e9e9f1] text-left">
                                     <tr>{['SNo', 'PID', 'Product Name', 'Carton', 'Pack', 'Qty(U)', 'Bonus', 'Exp.Date', 'Pur.Rate', 'Sale Rate', 'Retail.Rate', 'Sub Total', 'Profit'].map((h) => <th key={h} title={h === 'Profit' ? 'Sale Rate × (Qty + Bonus) − Pur.Rate × Qty' : undefined} className={`whitespace-nowrap border-b border-r border-slate-400 px-1.5 py-1 font-semibold ${h === 'Profit' ? 'text-[#0b5fd6]' : ''}`}>{h}</th>)}</tr>
@@ -437,7 +437,7 @@ export default function TradePurchase() {
 
                         {/* Previous purchase history */}
                         <div className="min-h-0 flex-[2] overflow-auto rounded border border-slate-500 bg-[#8a8a8a]">
-                            <table className="w-full table-fixed border-collapse bg-[#ffffcf] text-[11.5px]">
+                            <table className="w-full table-fixed border-collapse bg-[#ffffcf] text-[13px]">
                                 <colgroup>{[10, 8.5, 18, 6.5, 20, 6, 6, 8.5, 8, 8.5].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
                                 <thead className="sticky top-0 bg-[#ffe1b8] text-left">
                                     <tr>{['Pur.Inv', 'Date', 'Supplier', 'PID', 'Product Name', 'Qty', 'Bonus', 'Exp.Date', 'Pur.Rate', 'Sale Rate'].map((h) => <th key={h} className="whitespace-nowrap border-b border-r border-slate-400 px-1.5 py-1 font-semibold">{h}</th>)}</tr>
@@ -454,11 +454,11 @@ export default function TradePurchase() {
                                 </tbody>
                             </table>
                         </div>
-                        {history.length > 0 && <div className="-mt-1 shrink-0 text-[11px] text-[#1f2bd6]">Previous purchases of {histLabel}: {history.length} line(s)</div>}
+                        {history.length > 0 && <div className="-mt-1 shrink-0 text-[12.5px] text-[#1f2bd6]">Previous purchases of {histLabel}: {history.length} line(s)</div>}
                     </div>
 
                     {/* Right panel */}
-                    <div className="flex min-h-0 flex-col gap-1.5 [&_.text-\[16px\]]:!text-[13px] [&_.text-\[22px\]]:!text-[18px] [&_.h-10]:!h-8">
+                    <div className="flex min-h-0 flex-col gap-1 [&_.text-\[16px\]]:!text-[13px] [&_.text-\[22px\]]:!text-[18px] [&_.h-10]:!h-7">
                         <Led label="Amt purchase" value={fmt(amtPurchase)} />
                         <Led label="Amt Bonus" value={fmt(amtBonus)} />
                         <Led label="Net Amount" value={fmt(net)} />
@@ -466,7 +466,7 @@ export default function TradePurchase() {
                         {/* Expected profit when it is sold at the Sale Rate — the free bonus included. */}
                         <div title={`Sale value at the Sale Rate (bonus units included) ${fmt(saleValue)} less the Net Amount ${fmt(net)}`}>
                             <Led label={`Profit${billProfit && net > 0 ? ` (${fmt(billProfitPct)}%)` : ''}`} value={fmt(billProfit)} tone="blue" />
-                            <div className="mt-0.5 text-right text-[11px] font-semibold leading-tight text-[#0b5fd6]">
+                            <div className="mt-0.5 text-right text-[12.5px] font-semibold leading-tight text-[#0b5fd6]">
                                 {bonusProfit > 0 ? `incl. bonus ${fmt(bonusProfit)}` : 'incl. bonus 0'}
                                 {noSaleRate > 0 && <span className="block text-red-600">{noSaleRate} line(s) without a Sale Rate — counted at cost</span>}
                             </div>
@@ -475,12 +475,12 @@ export default function TradePurchase() {
                             <button type="button" onClick={addLine} disabled={!prod} className={`${ACTION_BTN} !min-w-0`}><span className="underline">A</span>dd</button>
                             <button type="button" onClick={removeLine} disabled={sel < 0} className={`${ACTION_BTN} !min-w-0`}><span className="underline">R</span>emove</button>
                         </div>
-                        <ReadBox value={<span className="w-full text-center font-bold text-[#1f2bd6]">Total Products = {fmt(totalPieces)}{totalBonus ? ` (+${fmt(totalBonus)})` : ''}</span>} />
+                        <ReadBox value={<span className="w-full text-center font-bold text-[#1f2bd6]">Total Products = {fmt(totalPieces)}{totalBonus ? ` (+${fmt(totalBonus)})` : ''}</span>} className="h-7 shrink-0" />
                         <span className={`${LABEL} text-[14px]`}>Purchase . Inv</span>
-                        <ReadBox value={<span className="font-mono font-bold text-[#1f2bd6]">{purNo}</span>} />
+                        <ReadBox value={<span className="font-mono font-bold text-[#1f2bd6]">{purNo}</span>} className="h-7 shrink-0" />
                         <span className={`${LABEL} text-[14px]`}>Voucher No</span>
-                        <div className="flex h-9 items-center justify-center rounded-md bg-black font-mono text-[15px] font-bold text-[#3cff5a]">{voucherNo}</div>
-                        {missing.length > 0 && <span className="text-[11.5px] text-slate-600">To save, add {missing.join(' and ')}.</span>}
+                        <div className="flex h-8 shrink-0 items-center justify-center rounded-md bg-black font-mono text-[15px] font-bold text-[#3cff5a]">{voucherNo}</div>
+                        {missing.length > 0 && <span className="text-[12px] leading-tight text-slate-600">To save, add {missing.join(' and ')}.</span>}
                         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                             <button type="button" onClick={() => save()} disabled={saving || missing.length > 0} className={ACTION_BTN}>
                                 {saving ? <Loader2 size={14} className="animate-spin" /> : <><span className="underline">S</span>ave</>}
