@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X, Loader2, Printer, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { Words } from '@/lib/amountWords';
 import { pn, tip } from '@/lib/productName';
 import * as XLSX from 'xlsx';
 import { orderService, installmentService } from '@/lib/api';
@@ -2633,6 +2634,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                                 <ReadBox value={p ? fmt(purRate) : ''} className="justify-end !border-orange-200 !bg-[#ffe3c7]" />
                                 <ReadBox value={totalUnits ? fmt(entryProfit) : ''} className={`justify-end !border-orange-200 !bg-[#ffe3c7] ${entryProfit < 0 ? '!text-rose-600' : ''}`} />
                                 <ReadBox value={totalUnits && purRate ? `${fmt(entryProfitPct)}%` : ''} className="justify-end !border-orange-200 !bg-[#ffe3c7]" />
+                                {totalUnits > 0 && <Words v={entryProfit} className="col-span-3 text-right !leading-none" />}
                             </div>
                         )}
                         {pvRow && (
@@ -2643,6 +2645,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                                 <ReadBox value={fmt(invPurValue)} className="justify-center !bg-white" />
                                 <ReadBox value={fmt(invProfit)} className={`justify-center !bg-white ${invProfit < 0 ? '!text-rose-600' : ''}`} />
                                 <ReadBox value={invPurValue ? `${fmt(invProfitPct)}%` : ''} className="justify-center !bg-white" />
+                                {invPurValue > 0 && <Words v={invProfit} className="col-span-3 text-right !leading-none" />}
                             </div>
                         )}
 

@@ -17,6 +17,7 @@ import {
     Package, CalendarClock, BookOpen, BarChart3, Briefcase, Database, WifiOff, Loader2, RefreshCw, Lock,
 } from 'lucide-react';
 import api from '@/lib/axios';
+import { Words, amountWords } from '@/lib/amountWords';
 import { openPopup } from '@/lib/popup';
 import { canOpen, loadMyPerms, type MyPerms } from '@/lib/tradePerms';
 
@@ -202,7 +203,7 @@ export function PeriodBoard({ onData }: { onData?: (d: Period) => void }) {
     }
     const tiles = d ? [
         { label: 'Total Sales', value: d.sale, sub: `${d.bills} bills${d.returns ? ` · returns ${short(d.returns)}` : ''}`, bg: 'from-[#2F8FD8] to-[#1f6fb8]', open: rep('404', 'sale_invoice') },
-        { label: 'Profit', value: d.profit, sub: d.sale ? `${((d.profit / d.sale) * 100).toFixed(1)}% of sale` : '', bg: 'from-[#14935C] to-[#0d7347]', open: rep('405', 'daily_by_profit') },
+        { label: 'Profit', words: true, value: d.profit, sub: d.sale ? `${((d.profit / d.sale) * 100).toFixed(1)}% of sale` : '', bg: 'from-[#14935C] to-[#0d7347]', open: rep('405', 'daily_by_profit') },
         { label: 'Recovery', value: d.recovery, sub: 'receipts', bg: 'from-[#2B2F8F] to-[#1F2370]', open: rep('406', 'receipts_saleman') },
         { label: 'Expenses', value: d.expenses, sub: 'expense vouchers', bg: 'from-[#d64545] to-[#a92f2f]', open: rep('406', 'expense_date') },
         { label: 'Purchases', value: d.purchases, sub: 'received', bg: 'from-[#e0a800] to-[#b88600]', open: rep('403', 'pur_date') },
@@ -239,6 +240,7 @@ export function PeriodBoard({ onData }: { onData?: (d: Period) => void }) {
                         className={`flex min-w-0 flex-col items-start rounded-xl bg-gradient-to-br ${t.bg} px-3 py-2 text-left text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md`}>
                         <span className="w-full truncate text-[13px] font-bold uppercase tracking-wide text-white/80">{t.label} (Rs)</span>
                         <span title={`Rs ${money(t.value)}`} className="w-full truncate text-[19px] font-black tabular-nums leading-tight">{money(t.value)}</span>
+                        {t.words && <Words v={t.value} className="w-full" />}
                         <span className="w-full truncate text-[12.5px] font-semibold text-white/75">{t.sub}</span>
                     </button>
                 ) : <div key={i} className="h-[70px] animate-pulse rounded-xl bg-slate-100" />)}
@@ -254,7 +256,7 @@ export function PeriodBoard({ onData }: { onData?: (d: Period) => void }) {
                             <YAxis tickFormatter={short} tick={{ fontSize: 10.5, fill: '#64748b' }} axisLine={false} tickLine={false} width={46} />
                             <Tooltip cursor={{ fill: 'rgba(43,47,143,0.06)' }} contentStyle={tipStyle}
                                 labelFormatter={(_, p: any) => { const x = p?.[0]?.payload; return x ? `${x.label} · ${x.bills} bills` : ''; }}
-                                formatter={(v: any, _n: any, p: any) => [`Rs ${money(Number(v))}  ·  profit ${money(p?.payload?.profit || 0)}`, 'Sale']} />
+                                formatter={(v: any, _n: any, p: any) => [`Rs ${money(Number(v))}  ·  profit ${money(p?.payload?.profit || 0)} (${amountWords(p?.payload?.profit || 0)})`, 'Sale']} />
                             <Bar dataKey="sale" fill={BRAND} radius={[4, 4, 0, 0]} maxBarSize={22} />
                         </BarChart>
                     </ResponsiveContainer>
@@ -297,7 +299,7 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
         { label: 'Business Worth', v: f.worth, tone: 'text-[#2B2F8F]', open: biz('summary') },
         { label: "Today's Sale", v: f.today_sale, sub: `${f.today_bills} bills`, tone: 'text-[#2B2F8F]', open: biz('sale') },
         { label: "Today's Recovery", v: f.today_recovery, tone: 'text-emerald-700', open: rep('daily_cash_flow', forToday) },
-        { label: "Today's Profit", v: f.today_profit, tone: f.today_profit < 0 ? 'text-red-600' : 'text-blue-700', open: biz('sale') },
+        { label: "Today's Profit", words: true, v: f.today_profit, tone: f.today_profit < 0 ? 'text-red-600' : 'text-blue-700', open: biz('sale') },
     ] : [];
     const maxCredit = Math.max(1, ...(f?.credit_by_saleman || []).map((c) => c.amount));
     const tabs: [typeof tab, string][] = [['business', 'Business Summary'], ['credit', 'Credit by Saleman'], ['alerts', 'Alerts']];
@@ -317,7 +319,7 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
                             <button key={r.label} type="button" onClick={r.open}
                                 className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-left hover:border-[#2B2F8F]/30 hover:bg-[#2B2F8F]/5">
                                 <span className="text-[14px] font-semibold text-slate-600">{r.label}{r.sub ? <span className="ml-1 text-slate-400">({r.sub})</span> : null}</span>
-                                <span className={`text-[15px] font-black tabular-nums ${r.tone}`}>{money(r.v)}</span>
+                                <span className={`text-[15px] font-black tabular-nums ${r.tone}`}>{money(r.v)}{r.words && <Words v={r.v} className="max-w-[190px] text-right" />}</span>
                             </button>
                         ))}
                     </div>

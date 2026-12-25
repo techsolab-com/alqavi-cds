@@ -11,8 +11,8 @@ reports (Balance Sheet, Recovery, Stock with Pur.Rate), so they agree:
                 for bills from any date, for one company.
   * stock     — the stock left, company by company and product by product, at the purchase
                 rate and the sale rate (TP), and the margin in it.
-  * booker_sale — each booker's sale, profit and cartons, day by day (returns taken off on
-                the day they came back).
+  * booker_sale — each booker's sale, profit before and after expenses, and cartons, day by day
+                (returns taken off on the day they came back).
 """
 import datetime
 from collections import defaultdict
@@ -23,7 +23,7 @@ from rest_framework import permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from .trade_reports import CASH_ACC, INV_ACC, Z, Ctx, _batches, _company, _d, _f, _ledger, _odate, _orders, _products
+from .trade_reports import CASH_ACC, COGS_ACC, INV_ACC, Z, Ctx, _batches, _company, _d, _f, _ledger, _odate, _orders, _products, _vline_date
 
 HALF = Decimal('0.5')
 CENT = Decimal('0.01')
@@ -411,9 +411,29 @@ def stock(request):
 
 # ═════════════════════════ booker daily sale & profit ═════════════════════════
 
+def _expense_by_day(ctx):
+    """{(date, staff_id): expense} of the period: every expense account except the cost of goods (51xx) —
+    the same expenses as the Income Statement. Sales and returns post no expense, so only the vouchers
+    are read (as `_ledger` reads them: cheques not cashed yet are left out)."""
+    from .models import VoucherLine
+    out = defaultdict(lambda: Z)
+    lines = ctx.scope(VoucherLine.objects.all(), 'voucher__tenant').annotate(on=_vline_date()).filter(
+        on__gte=ctx.dfrom, on__lte=ctx.dto, account__group__code__startswith='5').exclude(
+        account__group__code__startswith=COGS_ACC[:2]).exclude(voucher__chq_status='pending')
+    for d, st, dr, cr in lines.values_list('on', 'voucher__staff_id', 'debit', 'credit'):
+        out[(d, st)] += _d(dr) - _d(cr)
+    return out
+
+
 @api_view(['GET'])
 @permission_classes([permissions.IsAdminUser])
 def booker_sale(request):
+    """Every figure row is [sale, profit, cartons, bills, expense shared by sale, expense in his name].
+
+    Expenses are booked for the whole business, and the saleman on an expense voucher is mostly the
+    one who entered it, so both ways are given: `shared` — each day's expenses split among the bookers
+    by their part of the period's sale; `own` — the vouchers carrying the booker's name. Both add up to
+    the same total. For one company only that company's part (by its sale) is counted."""
     if not _guard(request):
         return _no()
     from .models import OrderItem, TradeSaleReturn, TradeSaleReturnItem
@@ -427,7 +447,8 @@ def booker_sale(request):
         ctx.dfrom, ctx.dto = today.replace(day=1), today
     ctx.staff = None
     co = ctx.company_name
-    cell = defaultdict(lambda: [Z, Z, Decimal('0'), 0])   # (date, staff) -> sale, profit, ctn, bills
+    cell = defaultdict(lambda: [Z, Z, Decimal('0'), 0, Z, Z])   # (date, staff) -> sale, profit, ctn, bills, shared exp., own exp.
+    whole = defaultdict(lambda: Z)   # staff -> sale of all companies (the expenses belong to all of them)
 
     def lines_of(model, fk, ids):
         out = defaultdict(list)
@@ -443,6 +464,7 @@ def booker_sale(request):
     orders = list(_orders(ctx).only('id', 'staff_id', 'total_amount', 'sale_date', 'created_at'))
     ol = lines_of(OrderItem, 'order_id', [o.id for o in orders])
     for o in orders:
+        whole[o.staff_id] += _d(o.total_amount)
         ls = ol.get(o.id, [])
         allv = sum((l[1] for l in ls), Z)
         mine = [l for l in ls if not co or l[0] == co]
@@ -455,37 +477,54 @@ def booker_sale(request):
     rets = list(ctx.scope(TradeSaleReturn.objects.filter(return_date__gte=ctx.dfrom, return_date__lte=ctx.dto)))
     rl = lines_of(TradeSaleReturnItem, 'sale_return_id', [r.id for r in rets])
     for r in rets:
+        net = _d(r.net_amount) - _d(r.less_amount)
+        whole[r.staff_id] -= net
         ls = rl.get(r.id, [])
         allv = sum((l[1] for l in ls), Z)
         mine = [l for l in ls if not co or l[0] == co]
         if co and not mine:
             continue
-        net = _d(r.net_amount) - _d(r.less_amount)
         val = sum((l[1] for l in mine), Z)
         amt = net * (val / allv) if allv > 0 else (net if not co else val)
         c = cell[(r.return_date, r.staff_id)]
         c[0] -= amt; c[1] -= amt - sum((l[2] for l in mine), Z); c[2] -= sum((l[3] for l in mine), Decimal('0'))
 
+    # Expenses. `part` — each booker's part of the whole sale (of this company, when one is chosen).
+    sold = defaultdict(lambda: Z)
+    for (_day, s), v in cell.items():
+        sold[s] += v[0]
+    base = sum((max(v, Z) for v in whole.values()), Z)
+    part = {s: max(v, Z) / base for s, v in sold.items() if v > 0} if base > 0 else {}
+    unshared = Z   # nothing sold to share the expenses by, or a company's sale only
+    for (d, s), e in _expense_by_day(ctx).items():
+        if not e:
+            continue
+        if part:
+            for b, p in part.items():
+                cell[(d, b)][4] += e * p
+        else:
+            unshared += e
+        if not co:
+            cell[(d, s)][5] += e
+        elif whole[s] > 0 and sold[s] > 0:
+            cell[(d, s)][5] += e * sold[s] / whole[s]
+
     staff = _staff(ctx)
     sids = sorted({k[1] for k in cell}, key=lambda s: (staff[s].name.lower() if s in staff else '~'))
-    days = []
-    d = ctx.dfrom
-    while d <= ctx.dto:
-        by = {str(s): [_f(cell[(d, s)][0]), _f(cell[(d, s)][1]), round(float(cell[(d, s)][2]), 2), cell[(d, s)][3]]
-              for s in sids if (d, s) in cell}
-        if by:
-            days.append({'date': d.isoformat(), 'by': by,
-                         'total': [_f(sum((cell[(d, s)][0] for s in sids if (d, s) in cell), Z)),
-                                   _f(sum((cell[(d, s)][1] for s in sids if (d, s) in cell), Z)),
-                                   round(float(sum((cell[(d, s)][2] for s in sids if (d, s) in cell), Decimal('0'))), 2),
-                                   sum(cell[(d, s)][3] for s in sids if (d, s) in cell)]})
-        d += datetime.timedelta(days=1)
-    tot = {}
-    for s in sids:
-        cs = [v for k, v in cell.items() if k[1] == s]
-        tot[str(s)] = [_f(sum((v[0] for v in cs), Z)), _f(sum((v[1] for v in cs), Z)), round(float(sum((v[2] for v in cs), Decimal('0'))), 2), sum(v[3] for v in cs)]
-    grand = [_f(sum((v[0] for v in cell.values()), Z)), _f(sum((v[1] for v in cell.values()), Z)),
-             round(float(sum((v[2] for v in cell.values()), Decimal('0'))), 2), sum(v[3] for v in cell.values())]
+
+    def add(vs):
+        t = [Z, Z, Decimal('0'), 0, Z, Z]
+        for v in vs:
+            for i in range(6):
+                t[i] += v[i]
+        return [_f(t[0]), _f(t[1]), round(float(t[2]), 2), t[3], _f(t[4]), _f(t[5])]
+    by_day, by_staff = defaultdict(dict), defaultdict(list)
+    for (d, s), v in cell.items():
+        by_day[d][s] = v
+        by_staff[s].append(v)
+    days = [{'date': d.isoformat(), 'by': {str(s): add([v]) for s, v in by_day[d].items()}, 'total': add(by_day[d].values())}
+            for d in sorted(by_day)]
     return Response({'from': ctx.dfrom.isoformat(), 'to': ctx.dto.isoformat(), 'company': co,
                      'bookers': [{'id': str(s), 'name': staff[s].name if s in staff else '(no booker)'} for s in sids],
-                     'days': days, 'totals': tot, 'grand': grand})
+                     'days': days, 'totals': {str(s): add(by_staff[s]) for s in sids}, 'grand': add(cell.values()),
+                     'unshared': _f(unshared) if not co else 0})

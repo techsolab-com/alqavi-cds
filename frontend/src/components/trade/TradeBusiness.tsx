@@ -14,9 +14,11 @@
  *   Booker Sale       — each booker's sale, profit and cartons, day by day.
  * Every figure is read from the same ledger / stock as the reports, so they agree.
  */
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2, Printer, RefreshCw, Search, AlertTriangle } from 'lucide-react';
 import api from '@/lib/axios';
+import BookerSale, { type Sale } from '@/components/trade/BookerSale';
+import { Words } from '@/lib/amountWords';
 import { ConfirmBox, ACTION_BTN, guardWindowClose, closeTradeWindow } from '@/components/trade/TradeSaleInvoice';
 
 /* ───────────────────────── types ───────────────────────── */
@@ -41,9 +43,6 @@ type Credit = { upto: string; from: string | null; company: string; bucket_label
 type SItem = { id: number; pid: string; name: string; per: number; qty: number; cost: number; tp: number; cost_value: number; tp_value: number; retail_value: number; min: number; expiry: string | null };
 type SCo = { name: string; products: number; in_stock: number; finished: number; low: number; units: number; ctn: number; cost_value: number; tp_value: number; margin: number; items: SItem[] };
 type Stock = { date: string; companies: SCo[]; total: { cost_value: number; tp_value: number; margin: number; units: number; products: number; low: number; finished: number } };
-type Cell4 = [number, number, number, number];
-type Sale = { from: string; to: string; company: string; bookers: { id: string; name: string }[]; days: { date: string; by: Record<string, Cell4>; total: Cell4 }[];
-    totals: Record<string, Cell4>; grand: Cell4 };
 type Tab = 'summary' | 'balance' | 'credit' | 'company_credit' | 'suppliers' | 'customers' | 'stock' | 'sale';
 
 /* ───────────────────────── helpers ───────────────────────── */
@@ -136,6 +135,7 @@ export default function TradeBusiness() {
     const [sFrom, setSFrom] = useState(monthStart());
     const [sTo, setSTo] = useState(todayIso());
     const [nonce, setNonce] = useState(0);
+    const [bookPrint, setBookPrint] = useState(false);   // Booker Sale: print options open
     const [coQ, setCoQ] = useState('');
     const [companies, setCompanies] = useState<{ id: number; name: string }[]>([]);
     useEffect(() => {
@@ -255,7 +255,7 @@ export default function TradeBusiness() {
                 <span className="flex-1" />
                 <button type="button" onClick={() => setNonce((n) => n + 1)} title="Work the figures out again from the books"
                     className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-bold text-slate-700 hover:border-[#2B2F8F] hover:text-[#2B2F8F]"><RefreshCw size={14} /> Refresh</button>
-                <button type="button" onClick={() => window.print()} className="flex h-9 items-center gap-1.5 rounded-lg border border-[#2B2F8F] bg-[#2B2F8F] px-3 text-[13px] font-bold text-white hover:bg-[#23277a]"><Printer size={14} /> Print</button>
+                <button type="button" onClick={() => (tab === 'sale' ? setBookPrint(true) : window.print())} disabled={tab === 'sale' && sale?.k !== saleKey} className="flex h-9 items-center gap-1.5 rounded-lg border border-[#2B2F8F] bg-[#2B2F8F] px-3 text-[13px] font-bold text-white hover:bg-[#23277a]"><Printer size={14} /> Print</button>
                 <button type="button" onClick={() => setAsk({ msg: 'Do you want to Close the Form ?', yes: closeTradeWindow })} className={ACTION_BTN}><span className="underline">C</span>lose</button>
             </div>
 
@@ -268,7 +268,7 @@ export default function TradeBusiness() {
                     {tab === 'suppliers' && (posOk ? <SuppliersTab p={posOk} /> : <Spinner />)}
                     {tab === 'customers' && (posOk ? <CustomersTab p={posOk} /> : <Spinner />)}
                     {tab === 'stock' && (stock?.k === stockKey ? <StockTab s={stock.d} /> : <Spinner text="Counting the stock…" />)}
-                    {tab === 'sale' && (sale?.k === saleKey ? <SaleTab s={sale.d} /> : <Spinner text="Adding up every booker's sale…" />)}
+                    {tab === 'sale' && (sale?.k === saleKey ? <BookerSale s={sale.d} printing={bookPrint} setPrinting={setBookPrint} /> : <Spinner text="Adding up every booker's sale…" />)}
                 </>}
             </div>
             {ask && <ConfirmBox msg={ask.msg} onNo={() => setAsk(null)} onYes={() => { const fn = ask.yes; setAsk(null); fn(); }} />}
@@ -427,7 +427,7 @@ function BalanceTab({ p }: { p: Pos }) {
                 <table className="w-full text-[13px]"><tbody>
                     {b.capital.map((r) => <tr key={r.acc_id}><td className="py-1 text-slate-600"><span className="mr-2 font-mono text-slate-400">{r.acc_id}</span>{r.name}</td><td className={`py-1 text-right tabular-nums ${r.amount < 0 ? 'text-red-600' : ''}`}>{n2(r.amount)}</td></tr>)}
                     <tr className="font-bold"><td className="border-t border-slate-300 py-1.5">Total capital and retained earnings</td><td className="border-t border-slate-300 py-1.5 text-right tabular-nums">{n2(b.capital_total)}</td></tr>
-                    <tr className={`font-black ${b.gain < 0 ? 'text-red-600' : 'text-emerald-700'}`}><td className="py-1.5">{b.gain < 0 ? 'Loss' : 'Gain'} on it (equity − capital)</td><td className="py-1.5 text-right tabular-nums">{n2(b.gain)}</td></tr>
+                    <tr className={`font-black ${b.gain < 0 ? 'text-red-600' : 'text-emerald-700'}`}><td className="py-1.5">{b.gain < 0 ? 'Loss' : 'Gain'} on it (equity − capital)</td><td className="py-1.5 text-right tabular-nums">{n2(b.gain)}<Words v={b.gain} /></td></tr>
                 </tbody></table>
                 {Math.abs(b.book_stock - (b.assets.find((a) => a.key === 'stock')?.amount || 0)) >= 1 && (
                     <div className="mt-2 text-[11.5px] font-semibold text-slate-400">Inventory is the stock counted in the godown (batches at purchase rate). The Inventory account in the books shows {n2(b.book_stock)}.</div>
@@ -895,95 +895,6 @@ function StockTab({ s }: { s: Stock }) {
                     <tfoot><tr className="bg-slate-100 font-black"><td className="px-3 py-2">{shown.length} companies</td><td className="px-3 py-2 text-right">{T.products}</td><td className="px-3 py-2 text-right">{T.low}</td><td className="px-3 py-2 text-right">{T.finished}</td><td className="px-3 py-2 text-right tabular-nums">{n0(T.units)}</td><td /><td className="px-3 py-2 text-right tabular-nums text-[#2B2F8F]">{n0(T.cost_value)}</td><td className="px-3 py-2 text-right tabular-nums text-emerald-700">{n0(T.tp_value)}</td><td className="px-3 py-2 text-right tabular-nums text-emerald-700">{n0(T.margin)}</td><td className="px-3 py-2 text-right">{pct(T.margin, T.tp_value).toFixed(1)}%</td><td /></tr></tfoot>
                 </table>
             </div>
-        </div>
-    );
-}
-
-/* ═════════════════════════ Booker Sale & Profit ═════════════════════════ */
-function SaleTab({ s }: { s: Sale }) {
-    const [hide, setHide] = useState(false);
-    const cols = hide ? 2 : 3;
-    const cell = (v: Cell4 | undefined, x = '') => (
-        <>
-            <td className={`border-b border-l border-slate-200 px-2 py-1.5 text-right tabular-nums ${x}`}>{v ? n0(v[0]) : ''}</td>
-            {!hide && <td className={`border-b border-slate-200 px-2 py-1.5 text-right tabular-nums ${v && v[1] < 0 ? 'text-red-600' : 'text-emerald-700'} ${x}`}>{v ? n0(v[1]) : ''}</td>}
-            <td className={`border-b border-slate-200 px-2 py-1.5 text-right tabular-nums text-slate-500 ${x}`}>{v && v[2] ? v[2].toFixed(2) : ''}</td>
-        </>
-    );
-    const g = s.grand;
-    return (
-        <div className="flex flex-col gap-3">
-            <PrintHead title={`Booker-wise Daily Sale${hide ? '' : ' and Profit'}`} sub={`From ${dmy(s.from)} To ${dmy(s.to)}${s.company ? ` · ${s.company}` : ''}`} />
-            <div className="no-print grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {s.bookers.map((b, i) => {
-                    const v = s.totals[b.id];
-                    return (
-                        <div key={b.id} className={`${CARD} flex items-center gap-3 px-4 py-3`}>
-                            <Avatar name={b.name} i={i} />
-                            <div className="min-w-0 flex-1">
-                                <div className="truncate text-[13.5px] font-bold">{b.name}</div>
-                                <div className="text-[18px] font-black tabular-nums text-[#2B2F8F]">{n0(v[0])}</div>
-                                {!hide && <div className="text-[11.5px] font-semibold text-emerald-700">profit {n0(v[1])} · {pct(v[1], v[0]).toFixed(1)}%</div>}
-                                <div className="text-[11px] font-semibold text-slate-400">{v[3]} bills · {v[2].toFixed(1)} ctn</div>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-            <div className="no-print flex flex-wrap items-center gap-x-8 gap-y-2 rounded-2xl bg-gradient-to-r from-[#2B2F8F] to-[#1f2370] px-5 py-3.5 text-white shadow-md">
-                <div><div className="text-[12px] font-bold uppercase tracking-wide text-indigo-200">All salesmen · total</div><div className="text-[12px] font-semibold text-indigo-200">{s.bookers.length} salesmen · {dmy(s.from)} to {dmy(s.to)}</div></div>
-                <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Total Sale</div><div className="text-[26px] font-black tabular-nums">{n0(g[0])}</div></div>
-                {!hide && <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Total Profit</div><div className={`text-[26px] font-black tabular-nums ${g[1] < 0 ? 'text-red-300' : 'text-emerald-300'}`}>{n0(g[1])}</div></div>}
-                {!hide && <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Profit %</div><div className="text-[26px] font-black tabular-nums text-amber-300">{pct(g[1], g[0]).toFixed(1)}%</div></div>}
-                <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Bills</div><div className="text-[26px] font-black tabular-nums">{g[3]}</div></div>
-                <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Cartons</div><div className="text-[26px] font-black tabular-nums">{g[2].toFixed(1)}</div></div>
-            </div>
-            <div className={`${CARD} overflow-hidden`}>
-                <div className="no-print flex items-center gap-4 border-b border-slate-100 px-4 py-2.5">
-                    <span className="text-[15px] font-black">Har booker ki sale — day by day</span>
-                    <span className="flex-1" />
-                    <label className="flex items-center gap-1.5 text-[12.5px] font-bold text-slate-600"><input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} className="h-4 w-4" /> Hide profit</label>
-                    <span className="text-[12px] font-semibold text-slate-400">returns are taken off on the day they came back</span>
-                </div>
-                {!s.days.length ? <div className="py-14 text-center text-slate-400">No sale in these dates.</div> : (
-                    <div className="max-h-[calc(100vh-330px)] overflow-auto biz-scroll">
-                        <table className="w-full border-collapse text-[12.5px]">
-                            <thead className="sticky top-0 z-10">
-                                <tr className="bg-[#2B2F8F] text-white">
-                                    <th rowSpan={2} className="sticky left-0 z-20 bg-[#2B2F8F] px-3 py-2 text-left">Date</th>
-                                    {s.bookers.map((b) => <th key={b.id} colSpan={cols} className="border-l border-white/20 px-2 py-1.5 text-center">{b.name}</th>)}
-                                    <th colSpan={cols} className="border-l border-white/20 bg-[#1f2370] px-2 py-1.5 text-center">Total</th>
-                                </tr>
-                                <tr className="bg-indigo-50 text-[11px] uppercase text-slate-600">
-                                    {[...s.bookers.map((b) => b.id), 'total'].map((k) => [
-                                        <th key={`${k}s`} className="border-l border-slate-200 px-2 py-1 text-right">Sale</th>,
-                                        ...(hide ? [] : [<th key={`${k}p`} className="px-2 py-1 text-right">Profit</th>]),
-                                        <th key={`${k}c`} className="px-2 py-1 text-right">CTN</th>,
-                                    ])}
-                                </tr>
-                            </thead>
-                            <tbody>{s.days.map((d) => (
-                                <tr key={d.date} className="hover:bg-indigo-50/40">
-                                    <td className="sticky left-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-1.5 font-semibold">{dmy(d.date)}</td>
-                                    {s.bookers.map((b) => <Fragment key={b.id}>{cell(d.by[b.id])}</Fragment>)}
-                                    {cell(d.total, 'bg-slate-50 font-bold')}
-                                </tr>
-                            ))}</tbody>
-                            <tfoot className="sticky bottom-0">
-                                <tr className="bg-slate-800 font-black text-white">
-                                    <td className="sticky left-0 bg-slate-800 px-3 py-2">Total</td>
-                                    {[...s.bookers.map((b) => s.totals[b.id]), g].map((v, k) => [
-                                        <td key={`${k}s`} className="border-l border-white/15 px-2 py-2 text-right tabular-nums">{n0(v[0])}</td>,
-                                        ...(hide ? [] : [<td key={`${k}p`} className="px-2 py-2 text-right tabular-nums text-emerald-300">{n0(v[1])}</td>]),
-                                        <td key={`${k}c`} className="px-2 py-2 text-right tabular-nums text-slate-300">{v[2].toFixed(2)}</td>,
-                                    ])}
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
-                )}
-            </div>
-            {!hide && <div className="text-right text-[12.5px] font-bold text-slate-600">All bookers: sale {rs(g[0])} · profit {rs(g[1])} ({pct(g[1], g[0]).toFixed(1)}%) · {g[3]} bills · {g[2].toFixed(1)} cartons</div>}
         </div>
     );
 }

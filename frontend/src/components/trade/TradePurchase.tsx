@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, PackagePlus, History, List, Plus, Trash2, RotateCcw, Save, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { Words } from '@/lib/amountWords';
 import { pn, tip } from '@/lib/productName';
 import { openPopup } from '@/lib/popup';
 import {
@@ -450,6 +451,7 @@ export default function TradePurchase() {
                             <ReadBox value={fmt(billProfit)} className={`justify-end !border-indigo-300 !bg-[#c9d3ff] !font-black ${billProfit < 0 ? '!text-red-700' : '!text-[#0b3fa8]'}`} />
                             <span className={ROW_LABEL}>incl. Bonus</span>
                             <ReadBox value={fmt(bonusProfit > 0 ? bonusProfit : 0)} className="justify-end !border-indigo-300 !bg-[#c9d3ff] !font-bold !text-[#0b3fa8]" />
+                            {lines.length > 0 && Math.round(billProfit) !== 0 && <div className="col-span-full -mt-0.5 truncate text-[10px] font-semibold leading-tight text-[#0b3fa8]">Profit: <Words inline v={billProfit} /></div>}
                             <span className={ROW_LABEL}>Paid Cash</span>
                             <input value={paid} onChange={(ev) => setPaid(ev.target.value.replace(/[^\d.]/g, ''))} placeholder="0" className={`${EDIT} w-full text-right`} aria-label="Paid cash" />
                             <span className={ROW_LABEL} title="Part of the bill paid with a company credit card">Paid by Card</span>

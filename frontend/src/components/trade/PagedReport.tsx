@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FileDown, Loader2, Printer, Sheet, ZoomIn, ZoomOut } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { printSheets } from '@/lib/printWindow';
+import { amountWords } from '@/lib/amountWords';
 
 export type PCol = { h: string; a?: 'l' | 'r'; w?: number };
 // t: g group heading (one cell across), s sub-total, p red (cheque pending), t total line
@@ -28,6 +29,24 @@ export type PSection = { title?: ReactNode; note?: ReactNode; columns: PCol[]; r
 const PAGE = { w: 148, h: 210, pad: 6 };   // mm — half A4 upright
 const MM = 96 / 25.4;
 const GAP_MM = 3;   // space between two sections
+
+/* Profit figures also in words, small, under the figure: the columns headed "Profit …" (not the %
+   ones), and in a report whose lines are the heads (Income Statement …) the lines named "… profit". */
+const NUM = /^\s*(-?[\d,]+(?:\.\d+)?)\s*\*?\s*$/;
+const toNum = (v: ReactNode): number | null => { const m = NUM.exec(text(v)); return m ? parseFloat(m[1].replace(/,/g, '')) : null; };
+const isProfitCol = (c: PCol) => c.a === 'r' && /profit/i.test(c.h) && !/%/.test(c.h);
+const hasProfit = (secs: PSection[]) => secs.some((s) => s.columns.some(isProfitCol) || [...s.rows.map((r) => r.c), s.total || []].some((c) => /\b(profit|loss)\b/i.test(text(c[0]))));
+function wordsAt(sec: PSection, c: ReactNode[]): Set<number> {
+    const at = new Set<number>();
+    sec.columns.forEach((col, k) => { if (isProfitCol(col) && toNum(c[k])) at.add(k); });
+    if (!at.size && !sec.columns.some(isProfitCol) && /\b(profit|loss)\b/i.test(text(c[0]))) {
+        let best = -1, big = 0;
+        sec.columns.forEach((col, k) => { const v = col.a === 'r' && !/%/.test(col.h) ? Math.abs(toNum(c[k]) || 0) : 0; if (v > big) { big = v; best = k; } });
+        if (best > 0) at.add(best);
+    }
+    return at;
+}
+const withWords = (v: ReactNode) => <>{v}<div style={{ fontSize: '4pt', lineHeight: 1.1, fontWeight: 500, whiteSpace: 'normal', opacity: 0.85 }}>{amountWords(toNum(v))}</div></>;
 
 type Piece = { si: number; title: 'full' | 'cont' | null; rows: number[]; total: boolean };
 
@@ -68,7 +87,7 @@ function layout(sec: PSection): { ws: number[]; fs: string } {
     return { ws: raw.map((x) => (x / sum) * 100), fs: `${pt.toFixed(2)}pt` };
 }
 
-function SectionTable({ sec, si, rows, withTotal, measure }: { sec: PSection; si: number; rows: number[]; withTotal: boolean; measure?: boolean }) {
+function SectionTable({ sec, si, rows, withTotal, measure, words }: { sec: PSection; si: number; rows: number[]; withTotal: boolean; measure?: boolean; words?: boolean }) {
     const { ws, fs } = useMemo(() => layout(sec), [sec]);
     const cell = 'overflow-hidden text-ellipsis whitespace-nowrap border border-slate-300 px-[0.9mm] py-[0.45mm] tabular-nums';
     return (
@@ -86,16 +105,17 @@ function SectionTable({ sec, si, rows, withTotal, measure }: { sec: PSection; si
                             <td colSpan={sec.columns.length} className={`${cell} bg-[#f2f2fa] font-bold text-[#1f2bd6] ${r.cls || ''}`}>{r.c[0]}</td>
                         </tr>
                     );
+                    const w = words ? wordsAt(sec, r.c) : null;
                     return (
                         <tr key={ri} data-m={measure ? `r${si}_${ri}` : undefined} title={r.tip}
                             className={`${r.t === 's' ? 'bg-[#fafafa] font-bold' : r.t === 't' ? 'bg-[#e8e8f4] font-bold' : r.t === 'p' ? 'font-semibold text-red-600' : ''} ${r.cls || ''}`}>
-                            {sec.columns.map((c, k) => <td key={k} title={text(r.c[k]) || undefined} className={`${cell} ${c.a === 'r' ? 'text-right' : ''}`}>{r.c[k]}</td>)}
+                            {sec.columns.map((c, k) => <td key={k} title={text(r.c[k]) || undefined} className={`${cell} ${c.a === 'r' ? 'text-right' : ''}`}>{w?.has(k) ? withWords(r.c[k]) : r.c[k]}</td>)}
                         </tr>
                     );
                 })}
                 {withTotal && sec.total && (
                     <tr data-m={measure ? `x${si}` : undefined} className="bg-[#e8e8f4] font-bold">
-                        {sec.columns.map((c, k) => <td key={k} className={`${cell} border-slate-500 ${c.a === 'r' ? 'text-right' : ''}`}>{sec.total![k]}</td>)}
+                        {sec.columns.map((c, k) => <td key={k} className={`${cell} border-slate-500 ${c.a === 'r' ? 'text-right' : ''}`}>{words && wordsAt(sec, sec.total!).has(k) ? withWords(sec.total![k]) : sec.total![k]}</td>)}
                     </tr>
                 )}
                 {!sec.rows.length && !measure && (
@@ -129,8 +149,8 @@ const secTitle = (sec: PSection, cont: boolean) => (
     </div>
 );
 
-function Page({ title, subtitle, sections, pieces, page, pages, className }: {
-    title: ReactNode; subtitle?: ReactNode; sections: PSection[]; pieces: Piece[]; page: number; pages: number; className?: string;
+function Page({ title, subtitle, sections, pieces, page, pages, className, words }: {
+    words?: boolean; title: ReactNode; subtitle?: ReactNode; sections: PSection[]; pieces: Piece[]; page: number; pages: number; className?: string;
 }) {
     return (
         <div className={`${className || ''} flex flex-col bg-white`} style={{ width: `${PAGE.w}mm`, height: `${PAGE.h}mm`, padding: `${PAGE.pad}mm`, boxSizing: 'border-box' }}>
@@ -142,7 +162,7 @@ function Page({ title, subtitle, sections, pieces, page, pages, className }: {
                     return (
                         <div key={i} style={{ marginBottom: `${GAP_MM}mm` }}>
                             {p.title && sec.title ? secTitle(sec, p.title === 'cont') : null}
-                            <SectionTable sec={sec} si={p.si} rows={p.rows} withTotal={p.total} />
+                            <SectionTable sec={sec} si={p.si} rows={p.rows} withTotal={p.total} words={words} />
                         </div>
                     );
                 })}
@@ -159,8 +179,10 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
 }) {
     // ── cut into pages: measure every heading / row once, then fill each page ──
     const mRef = useRef<HTMLDivElement>(null);
+    const [words, setWords] = useState(true);
+    const canWords = useMemo(() => hasProfit(sections), [sections]);
     const [pages, setPages] = useState<Piece[][]>([[]]);
-    const sig = `${version}|${sections.map((s) => `${s.rows.length}:${s.columns.length}:${s.total ? 1 : 0}`).join(',')}`;
+    const sig = `${version}|${words}|${sections.map((s) => `${s.rows.length}:${s.columns.length}:${s.total ? 1 : 0}`).join(',')}`;
     const [tick, setTick] = useState(0);
     useEffect(() => { (document as any).fonts?.ready?.then(() => setTick((t) => t + 1)); }, []);
     useLayoutEffect(() => {
@@ -290,6 +312,7 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
                 {zoomSet !== null && zoomSet !== 1 && <span className="px-1 text-[13px] font-semibold tabular-nums text-slate-600">{Math.round(zoomSet * 100)}%</span>}
                 <span className="flex-1" />
                 {extra}
+                {canWords && <label className="flex items-center gap-1.5 px-1 text-[13px] font-semibold text-slate-700" title="Profit figures also in words"><input type="checkbox" checked={words} onChange={(e) => setWords(e.target.checked)} className="h-4 w-4 accent-[#2B2F8F]" /> Profit in words</label>}
                 <button type="button" onClick={() => print()} disabled={!!printing || loading} className="flex h-8 items-center gap-1.5 bg-emerald-600 px-3 text-[13px] font-bold text-white disabled:opacity-50">
                     {printing === 'print' ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} Print
                 </button>
@@ -304,7 +327,7 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
                 <div style={{ width: Math.max(pw * scale + 24, box.w), height: Math.max(ph * scale + 24, box.h) }} className="flex items-start justify-center">
                     <div style={{ width: pw * scale, height: ph * scale, marginTop: 12 }} className="shadow-xl">
                         <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: pw, height: ph }}>
-                            <Page title={title} subtitle={subtitle} sections={sections} pieces={pages[at] || []} page={at + 1} pages={n} />
+                            <Page title={title} subtitle={subtitle} sections={sections} pieces={pages[at] || []} page={at + 1} pages={n} words={words} />
                         </div>
                     </div>
                 </div>
@@ -316,7 +339,7 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
                 {sections.map((sec, si) => (
                     <div key={si}>
                         {sec.title && <div data-m={`t${si}`}>{secTitle(sec, false)}</div>}
-                        <SectionTable sec={sec} si={si} rows={sec.rows.map((_, i) => i)} withTotal measure />
+                        <SectionTable sec={sec} si={si} rows={sec.rows.map((_, i) => i)} withTotal measure words={words} />
                         <table className="w-full"><tbody><tr data-m={`e${si}`}><td style={{ fontSize: '7pt', padding: '2mm 0' }}>{sec.empty || 'Nothing to show.'}</td></tr></tbody></table>
                     </div>
                 ))}
@@ -324,7 +347,7 @@ export default function PagedReport({ title, subtitle, sections, version = '', f
             {/* Every page, for Print / PDF */}
             {printing && (
                 <div ref={sheetsRef} aria-hidden style={{ position: 'fixed', left: -60000, top: 0 }}>
-                    {pages.map((ps, i) => <Page key={i} className="pr-page" title={title} subtitle={subtitle} sections={sections} pieces={ps} page={i + 1} pages={n} />)}
+                    {pages.map((ps, i) => <Page key={i} className="pr-page" title={title} subtitle={subtitle} sections={sections} pieces={ps} page={i + 1} pages={n} words={words} />)}
                 </div>
             )}
         </div>

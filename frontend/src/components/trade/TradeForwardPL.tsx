@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { Words } from '@/lib/amountWords';
 import { ConfirmBox, ReadBox, FIELD, EDIT, ACTION_BTN, COA_SELECT, closeTradeWindow } from '@/components/trade/TradeSaleInvoice';
 import FitStage from '@/components/trade/FitStage';
 
@@ -117,7 +118,7 @@ export default function TradeForwardPL() {
                                 {staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                             </select>
                         </div>
-                        <div className="mt-2 text-[12px] text-slate-600">Profit: enter the amount. Loss: enter it with a minus sign (e.g. -835993.79).</div>
+                        <div className="mt-2 text-[12px] text-slate-600">Profit: enter the amount. Loss: enter it with a minus sign (e.g. -835993.79).{amt ? <span className="ml-2 font-bold text-[#1f2bd6]">{amt < 0 ? 'Loss' : 'Profit'}: <Words inline v={Math.abs(amt)} className="!text-[11.5px] !opacity-100" /></span> : null}</div>
                     </fieldset>
 
                     {rows && (

@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { Words } from '@/lib/amountWords';
 import { REPORT_FROM } from '@/lib/reportDates';
 import PagedReport, { type PSection } from '@/components/trade/PagedReport';
 import {
@@ -237,7 +238,7 @@ function PartnersTab({ kind, partners, capitalAccs, banks, reload, askClose }: {
                                     <td className={`${TD} text-right font-semibold`}>{fmt(num(p.invested))}</td>
                                     <td className={`${TD} text-right`}>{isInv ? pct(invTotal ? num(p.invested) / invTotal * 100 : 0) : pct(num(p.capital_pct))}</td>
                                     <td className={`${TD} text-right ${isInv && p.share_pct === null && f.id !== p.id ? 'font-bold text-red-600' : ''}`}>{p.share_pct === null ? (isInv ? 'set it' : '—') : pct(num(isInv && p.rate_now != null ? p.rate_now : p.share_pct))}{isInv && !!p.rates?.length && <div className={`text-[10px] ${f.id === p.id ? 'text-white/85' : 'text-[#1f2bd6]'}`} title={[`From joining: ${pct(num(p.share_pct))}`, ...(p.rates || []).map((r) => `From ${dmy(r.from)}: ${pct(num(r.pct))}`)].join('\n')}>{p.rates.length} change{p.rates.length > 1 ? 's' : ''}</div>}</td>
-                                    <td className={`${TD} text-right ${num(p.profit) < 0 && f.id !== p.id ? 'text-red-600' : ''}`}>{fmt(num(p.profit))}{num(p.accrued) > 0 && <div className={`text-[11px] ${f.id === p.id ? 'text-white/85' : 'text-[#1f2bd6]'}`} title="Worked out by the agreed % a year — not posted yet (posted with Partnership › Profit Distribution)">{Math.abs(num(p.accrued) - num(p.profit)) < 0.005 ? 'not posted yet' : `${fmt(num(p.accrued))} not posted`}</div>}</td>
+                                    <td className={`${TD} text-right ${num(p.profit) < 0 && f.id !== p.id ? 'text-red-600' : ''}`}>{fmt(num(p.profit))}{num(p.profit) !== 0 && <Words v={num(p.profit)} className="!text-[9px]" />}{num(p.accrued) > 0 && <div className={`text-[11px] ${f.id === p.id ? 'text-white/85' : 'text-[#1f2bd6]'}`} title="Worked out by the agreed % a year — not posted yet (posted with Partnership › Profit Distribution)">{Math.abs(num(p.accrued) - num(p.profit)) < 0.005 ? 'not posted yet' : `${fmt(num(p.accrued))} not posted`}</div>}</td>
                                     <td className={`${TD} text-right`}>{fmt(num(p.drawings))}</td>
                                     <td className={`${TD} text-right font-bold`}>{fmt(num(p.balance))}</td>
                                     <td className={TD}>{p.status === 'active' ? 'Active' : 'Inactive'}</td>
@@ -255,7 +256,7 @@ function PartnersTab({ kind, partners, capitalAccs, banks, reload, askClose }: {
                                     <td className={`${TD} text-right ${!isInv && agreed && Math.abs(agreed - 100) > 0.01 ? 'text-red-600' : ''}`} title={isInv ? 'Average return a year, by investment' : 'Agreed shares should add up to 100%'}>
                                         {isInv ? <InvRateTotal list={list} /> : agreed ? pct(agreed) : '—'}
                                     </td>
-                                    <td className={`${TD} text-right`}>{fmt(list.reduce((s, p) => s + num(p.profit), 0))}</td>
+                                    <td className={`${TD} text-right`}>{fmt(list.reduce((s, p) => s + num(p.profit), 0))}<Words v={list.reduce((s, p) => s + num(p.profit), 0)} className="!text-[9px]" /></td>
                                     <td className={`${TD} text-right`}>{fmt(list.reduce((s, p) => s + num(p.drawings), 0))}</td>
                                     <td className={`${TD} text-right`}>{fmt(list.reduce((s, p) => s + num(p.balance), 0))}</td>
                                     <td className={TD} />
@@ -445,7 +446,7 @@ function ProfitTab({ partners, reload, setAsk }: { partners: Partner[]; reload: 
                                 <tr key={h.id} className="tabular-nums">
                                     <td className={TD}>{h.voucher_no}</td>
                                     <td className={TD}>{dmy(h.date_from)} – {dmy(h.date_to)}</td>
-                                    <td className={`${TD} text-right ${num(h.net_profit) < 0 ? 'text-red-600' : ''}`}>{fmt(num(h.net_profit))}</td>
+                                    <td className={`${TD} text-right ${num(h.net_profit) < 0 ? 'text-red-600' : ''}`}>{fmt(num(h.net_profit))}<Words v={num(h.net_profit)} className="!text-[9px]" /></td>
                                     <td className="border-b border-slate-300 px-1 py-0.5"><button type="button" onClick={() => undo(h)} className="h-6 w-full border border-red-300 bg-[#ffe1e1] text-[11px] font-bold text-red-700">Undo</button></td>
                                 </tr>
                             ))}
@@ -460,7 +461,7 @@ function ProfitTab({ partners, reload, setAsk }: { partners: Partner[]; reload: 
                         <ReadBox value={<span>Period <b>{dmy(pv.date_from)}</b> to <b>{dmy(pv.date_to)}</b></span>} />
                         <ReadBox value={<span>Ledger {num(pv.ledger_profit) >= 0 ? 'profit' : 'loss'}: <b>{fmt(num(pv.ledger_profit))}</b></span>} />
                         <div className={`${FIELD} flex h-8 items-center justify-between font-bold ${np >= 0 ? 'border-sky-300 bg-[#c9f6ff]' : 'border-red-300 bg-[#ffe1e1] text-red-700'}`}>
-                            <span className="text-[12px] font-semibold">{np >= 0 ? 'Profit to share' : 'Loss to share'}</span>{fmt(np)}
+                            <span className="text-[12px] font-semibold">{np >= 0 ? 'Profit to share' : 'Loss to share'}</span><span className="min-w-0 text-right leading-tight">{fmt(np)}<Words v={np} className="!text-[8.5px] !leading-none" /></span>
                         </div>
                     </div>
                     {pv.notes?.map((n: string) => <div key={n} className="shrink-0 border border-sky-400 bg-[#e6f4ff] px-3 py-1 text-[12.5px] font-semibold text-sky-900">ℹ {n}</div>)}
@@ -490,7 +491,7 @@ function ProfitTab({ partners, reload, setAsk }: { partners: Partner[]; reload: 
                                 })}
                                 <tr className={`font-black tabular-nums ${num(pv.ledger_profit) >= 0 ? 'bg-[#c9f6ff]' : 'bg-[#ffe1e1] text-red-700'}`}>
                                     <td className={TD}>{num(pv.ledger_profit) >= 0 ? 'Net Profit to share' : 'Net Loss to share'}</td>
-                                    <td className={`${TD} text-right text-[14px]`}>{fmt(num(pv.ledger_profit))}</td>
+                                    <td className={`${TD} text-right text-[14px]`}>{fmt(num(pv.ledger_profit))}<Words v={num(pv.ledger_profit)} /></td>
                                 </tr>
                             </tbody>
                         </table>
@@ -515,7 +516,7 @@ function ProfitTab({ partners, reload, setAsk }: { partners: Partner[]; reload: 
                                                     {r.share_pct === null ? '—' : `${pct(num(r.share_pct))}${k === 'investor' ? ' /yr' : ''}`}
                                                 </td>
                                                 <td className={`${TD} text-right font-semibold`}>{pct(num(r.weight_pct))}</td>
-                                                <td className={`${TD} text-right font-bold ${num(r.amount) < 0 ? 'text-red-600' : 'text-[#1f2bd6]'}`}>{fmt(num(r.amount))}</td>
+                                                <td className={`${TD} text-right font-bold ${num(r.amount) < 0 ? 'text-red-600' : 'text-[#1f2bd6]'}`}>{fmt(num(r.amount))}<Words v={num(r.amount)} className="!text-[9px]" /></td>
                                             </tr>
                                         )),
                                         <tr key={`${k}t`} className="bg-[#fafafa] font-semibold tabular-nums">

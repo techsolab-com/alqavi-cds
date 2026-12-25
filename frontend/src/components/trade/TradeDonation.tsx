@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { Words } from '@/lib/amountWords';
 import { printWindow } from '@/lib/printWindow';
 import {
     Modal, ConfirmBox, ReadBox, LABEL, FIELD, EDIT, ACTION_BTN, COA_SELECT, guardWindowClose, closeTradeWindow,
@@ -205,7 +206,7 @@ export default function TradeDonation() {
                                         <tr key={b.partner} className={`tabular-nums ${on_ ? 'bg-[#eaf2ff]' : ''}`}>
                                             <td className={`${TD} text-center`}><input type="checkbox" checked={on_} onChange={() => toggle(b.partner)} className="h-4 w-4 accent-[#3b3f8f]" /></td>
                                             <td className={TD} onClick={() => toggle(b.partner)}>{b.name}<span className="ml-1 text-[11px] text-slate-500">{b.acc_id}</span></td>
-                                            <td className={`${TD} text-right`}>{basis === 'amount' ? '' : fmt(baseOf(b))}</td>
+                                            <td className={`${TD} text-right`}>{basis === 'amount' ? '' : fmt(baseOf(b))}{basis === 'profit' && baseOf(b) !== 0 && <Words v={baseOf(b)} className="!text-[9px]" />}</td>
                                             <td className="border-b border-slate-300 px-1 py-0.5">
                                                 <input value={on_ ? (typed[b.partner] ?? (autoAmt(b) ? String(autoAmt(b)) : '')) : ''} disabled={!on_}
                                                     onChange={(e) => setTyped((x) => ({ ...x, [b.partner]: e.target.value.replace(/[^\d.]/g, '') }))}

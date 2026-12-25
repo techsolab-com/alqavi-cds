@@ -17,6 +17,7 @@ import {
 import { inventoryService } from '@/services/inventory.service';
 import { companyService } from '@/services/company.service';
 import { authService } from '@/lib/auth';
+import { Words } from '@/lib/amountWords';
 import { exportToCSV, exportToExcel, formatCurrency, formatDate } from '@/lib/utils';
 import PageLoader from '@/components/ui/PageLoader';
 import toast from 'react-hot-toast';
@@ -969,7 +970,7 @@ function ReportsEngineInner() {
                                         <p className="text-[12px] font-bold uppercase tracking-wider text-slate-600">Net Profit</p>
                                         <p className="text-[11px] text-slate-500 mt-0.5">{profitSummary.personal ? 'Income − Expense' : 'Net Sales − Net Purchases'}</p>
                                     </div>
-                                    <p className={`text-[26px] font-black tabular-nums ${profitSummary.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatCurrency(profitSummary.netProfit)}</p>
+                                    <p className={`text-[26px] font-black tabular-nums ${profitSummary.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatCurrency(profitSummary.netProfit)}<Words v={profitSummary.netProfit} className="text-right !text-[12px]" /></p>
                                 </div>
                             </div>
                         </Card>

@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import api from '@/lib/axios';
+import { Words } from '@/lib/amountWords';
 import { pn } from '@/lib/productName';
 import { printSheets } from '@/lib/printWindow';
 import { closeTradeWindow } from '@/components/trade/TradeSaleInvoice';
@@ -187,7 +188,7 @@ export default function TradePurchaseInvoicePrint({ id }: { id: string }) {
                                             {/* Expected profit (blue): sale value at the Sale Rate, bonus included, less the Net Amount. */}
                                             <tr style={{ fontWeight: 800, color: billProfit < 0 ? '#c62828' : BLUE }}>
                                                 <td style={{ border: B, padding: '0.8mm 2mm' }}>Profit (incl. bonus){n(p.net) > 0 ? ` ${(billProfit / n(p.net) * 100).toFixed(1)}%` : ''}</td>
-                                                <td style={{ border: B, padding: '0.8mm 2mm', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{money(billProfit)}</td>
+                                                <td style={{ border: B, padding: '0.8mm 2mm', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{money(billProfit)}<Words v={billProfit} style={{ fontSize: '6pt', lineHeight: 1.1 }} /></td>
                                             </tr>
                                             {bonusProfit > 0 && (
                                                 <tr style={{ color: BLUE }}>
