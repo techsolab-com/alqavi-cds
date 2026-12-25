@@ -27,15 +27,27 @@ logger = logging.getLogger(__name__)
 SALT = 'trade-invoice-share'
 
 
-def make_token(order):
-    return signing.dumps({'o': str(order.id)}, salt=SALT, compress=True)
+def make_token(order, whole=False):
+    """`whole`: the link opens the whole bill (all companies), not this invoice alone."""
+    return signing.dumps({'o': str(order.id), **({'b': 1} if whole else {})}, salt=SALT, compress=True)
 
 
 def read_token(token):
+    """-> (order id, whole bill?). Links sent before whole bills existed keep showing their one invoice."""
     try:
-        return signing.loads(token, salt=SALT, max_age=60 * 60 * 24 * 365)['o']
+        d = signing.loads(token, salt=SALT, max_age=60 * 60 * 24 * 365)
+        return d['o'], bool(d.get('b'))
     except (signing.BadSignature, KeyError, TypeError):
-        return None
+        return None, False
+
+
+def bill_no(numbers):
+    """S26000912, S26000913, S26000914 -> 'S26000912 to 914' (as printed; see billNo in TradeInvoicePrint)."""
+    if len(numbers) < 2:
+        return ''.join(numbers)
+    first, last = numbers[0], numbers[-1]
+    run = all(a[:-3] == first[:-3] and a[-3:].isdigit() and int(a[-3:]) == int(first[-3:]) + i for i, a in enumerate(numbers))
+    return f'{first} to {last[-3:]}' if run else ', '.join(numbers)
 
 
 def wa_number(raw):
@@ -60,20 +72,25 @@ def _shop(order):
     return (f"{c.first_name or ''} {c.last_name or ''}".strip() if c else '') or order.customer_name or 'Customer'
 
 
-def share_info(order, base):
-    token = make_token(order)
+def share_info(order, base, part=False):
+    """The whole bill is shared; `part`: only this company's invoice."""
+    from .views import OrderViewSet
+    orders = [order] if part else OrderViewSet.bill_parts(order)
+    token = make_token(order, whole=len(orders) > 1)
     url = f"{base.rstrip('/')}/invoice/{token}" if base else f'/invoice/{token}'
-    amount = Decimal(str(order.total_amount or 0))
+    amount = sum((Decimal(str(x.total_amount or 0)) for x in orders), Decimal('0'))
+    number = bill_no([x.tracking_id for x in orders])
     text = (f"Assalam o Alaikum {_shop(order)},\n"
-            f"Al-Qavi Traders — Sale Invoice {order.tracking_id}\n"
+            f"Al-Qavi Traders — Sale Invoice {number}\n"
             f"Amount: Rs {amount:,.2f}\n"
             f"View / download: {url}\nShukriya!")
     return {'token': token, 'url': url, 'phone': wa_number(_customer_phone(order)), 'text': text,
+            'number': number, 'amount': f'{amount:,.2f}',
             'auto_enabled': bool(getattr(settings, 'WHATSAPP_TOKEN', '') and getattr(settings, 'WHATSAPP_PHONE_NUMBER_ID', ''))}
 
 
-def send_invoice_whatsapp(order, base, to=''):
-    info = share_info(order, base)
+def send_invoice_whatsapp(order, base, to='', part=False):
+    info = share_info(order, base, part)
     number = wa_number(to) or info['phone']
     if not number:
         return False, 'The customer has no mobile number.', info
@@ -87,8 +104,8 @@ def send_invoice_whatsapp(order, base, to=''):
         payload = {'messaging_product': 'whatsapp', 'to': number, 'type': 'template', 'template': {
             'name': template, 'language': {'code': getattr(settings, 'WHATSAPP_TEMPLATE_LANG', 'en')},
             'components': [{'type': 'body', 'parameters': [
-                {'type': 'text', 'text': _shop(order)}, {'type': 'text', 'text': order.tracking_id},
-                {'type': 'text', 'text': f"{Decimal(str(order.total_amount or 0)):,.2f}"}, {'type': 'text', 'text': info['url']}]}]}}
+                {'type': 'text', 'text': _shop(order)}, {'type': 'text', 'text': info['number']},
+                {'type': 'text', 'text': info['amount']}, {'type': 'text', 'text': info['url']}]}]}}
     else:
         payload = {'messaging_product': 'whatsapp', 'to': number, 'type': 'text', 'text': {'body': info['text'], 'preview_url': True}}
     req = urllib.request.Request(f'https://graph.facebook.com/{version}/{phone_id}/messages',
@@ -117,9 +134,9 @@ def send_invoice_whatsapp(order, base, to=''):
 def public_invoice(request, token):
     """Read-only invoice for the shared link."""
     from .views import OrderViewSet
-    oid = read_token(token)
+    oid, whole = read_token(token)
     o = (Order.objects.select_related('customer__area__parent__parent', 'staff', 'salesperson').filter(pk=oid).first()
          if oid else None)
     if not o:
         return Response({'detail': 'This invoice link is not valid.'}, status=status.HTTP_404_NOT_FOUND)
-    return Response(OrderViewSet.trade_invoice_payload(o, None))
+    return Response((OrderViewSet.trade_bill_payload if whole else OrderViewSet.trade_invoice_payload)(o, None))

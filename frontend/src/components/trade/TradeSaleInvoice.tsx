@@ -2330,14 +2330,14 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         toast.error(`Invoice ${inv.tracking_id} saved, but the card payment was not recorded (${e?.response?.data?.detail || 'error'}).`, { duration: 9000 });
                     }
                 }
-                // Send the invoice to the customer's WhatsApp from the business number
-                // (only does anything once WhatsApp Business is connected on the server).
-                api.post(`v1/sales/orders/${inv.id}/send_whatsapp_invoice/`, { base: window.location.origin })
-                    .then(({ data }) => toast.success(data.message))
-                    .catch(() => { /* not connected / no number: share from the invoice page */ });
             }
+            // Send the bill (one message, all companies) to the customer's WhatsApp from the business
+            // number (only does anything once WhatsApp Business is connected on the server).
+            if (order) api.post(`v1/sales/orders/${order.id}/send_whatsapp_invoice/`, { base: window.location.origin })
+                .then(({ data }) => toast.success(data.message))
+                .catch(() => { /* not connected / no number: share from the invoice page */ });
             toast.success(invs.length > 1
-                ? `Saved as ${invs.length} invoices, one per company: ${invs.map((i) => `${i.tracking_id} (${i.company || 'No company'})`).join(', ')}.`
+                ? `Bill saved — prints as one bill. In the reports, one invoice per company: ${invs.map((i) => `${i.tracking_id} (${i.company || 'No company'})`).join(', ')}.`
                 : `Invoice ${invs[0]?.tracking_id || invoiceNo} saved.`, { duration: invs.length > 1 ? 8000 : 4000 });
             if (quoteRef.current && invs.length) {
                 const qn = quoteRef.current;
@@ -2345,7 +2345,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                     .catch(() => toast.error(`Quotation ${qn.no} could not be marked billed.`));
             }
             if (print && order?.id) {
-                // The first invoice prints; the print window has buttons for the bill's other invoices.
+                // Opened by its first invoice, the print shows the whole bill (all companies) as one.
                 const url = String(order.id).startsWith('off-')   // made offline: printed from this PC
                     ? `/admin/trade/offline-invoice?id=${order.id}&print=1&size=${printSize}${prices ? '' : '&prices=0'}`
                     : `/admin/trade/invoice/${order.id}?print=1&size=${printSize}${prices ? '' : '&prices=0'}`;
@@ -2711,7 +2711,7 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                     </label>
                     <div className={`flex min-h-9 items-center rounded-md px-2 text-[12.5px] font-semibold leading-tight ${billCompanies.length > 1 ? 'bg-amber-100 text-amber-900' : 'text-slate-500'}`}
                         title={billCompanies.join(', ')}>
-                        {billCompanies.length > 1 ? `Saves as ${billCompanies.length} invoices — one per company` : billCompanies.length ? `Company: ${billCompanies[0]}` : ''}
+                        {billCompanies.length > 1 ? `One bill — ${billCompanies.length} companies, separate in reports` : billCompanies.length ? `Company: ${billCompanies[0]}` : ''}
                     </div>
                     {/* The buttons on their own row, so the payment boxes above have room. */}
                     <div className="col-span-5 flex justify-end gap-2">

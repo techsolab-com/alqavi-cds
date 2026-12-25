@@ -17,7 +17,7 @@
  * quantity and bonus only — no rates, amounts, discounts or balances.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import api from '@/lib/axios';
 import { pn } from '@/lib/productName';
@@ -85,9 +85,11 @@ const DEFAULT_PROFILE: Profile = { proprietor: 'Syed Sakhawat & Associates', pho
 
 type Invoice = {
     id: string; invoice_no: string; date: string; time: string; staff: string; staff_cell?: string;
-    // One invoice per company: the company, free Seller / Buyer names, and the bill's other invoices.
+    // Saved one invoice per company (for the reports): the company, free Seller / Buyer names,
+    // the bill's other invoices, and `bill`: all of them in full, printed together as one bill.
     company?: string; seller?: string; buyer?: string; bill_ref?: string;
     parts?: { id: string; invoice_no: string; company: string }[];
+    bill?: Invoice[];
     region?: { code: string; name: string };
     customer: { acc_id: string; name: string; contact?: string; address: string; area: string; phone: string };
     profile?: Profile;
@@ -111,6 +113,29 @@ const cartonCount = (l: Line) => {
     const c = Math.floor(l.qty / l.carton);
     return l.qty % l.carton ? `${c} Ctn + ${l.qty % l.carton}` : `${c} Ctn`;
 };
+
+/* S26000912, S26000913, S26000914 -> "S26000912 to 914" (same as bill_no in invoice_share.py). */
+function billNo(nos: string[]) {
+    const [first, last] = [nos[0], nos[nos.length - 1]];
+    const run = nos.every((x, i) => x.slice(0, -3) === first.slice(0, -3) && /^\d{3}$/.test(x.slice(-3)) && +x.slice(-3) === +first.slice(-3) + i);
+    return run ? `${first} to ${last.slice(-3)}` : nos.join(', ');
+}
+/* The customer's one bill: the lines of every company's invoice, added up. Each invoice's
+   previous balance carries on from the one before, so the bill's is the first one's. */
+function wholeBill(bill: Invoice[]): Invoice {
+    const sum = (k: keyof Invoice['totals']) => Math.round(bill.reduce((a, x) => a + n(x.totals[k]), 0) * 100) / 100;
+    const [first, prev, net, paid] = [bill[0], n(bill[0].totals.prev_balance), sum('net'), sum('paid')];
+    return {
+        ...first,
+        invoice_no: billNo(bill.map((x) => x.invoice_no)),
+        company: bill.map((x) => x.company).filter(Boolean).join(', '),
+        lines: bill.flatMap((x) => x.lines),
+        totals: {
+            pieces: sum('pieces'), bonus: sum('bonus'), gross: sum('gross'), special: sum('special'), shelf: sum('shelf'),
+            bill_disc: sum('bill_disc'), net, prev_balance: prev, total: prev + net, paid, balance: prev + net - paid,
+        },
+    };
+}
 
 /* 15-day payment window, counted from the invoice date to today. */
 function dueInfo(inv: Invoice) {
@@ -258,7 +283,16 @@ function printPdfBlob(blob: Blob) {
 }
 
 export default function TradeInvoicePrint({ id, token }: { id?: string; token?: string }) {
-    const [inv, setInv] = useState<Invoice | null>(null);
+    const [data, setData] = useState<Invoice | null>(null);
+    // A bill of several companies prints as ONE bill; '' = the whole bill, else one company's invoice id.
+    const [only, setOnly] = useState('');
+    const bill = data?.bill && data.bill.length > 1 ? data.bill : null;
+    const inv = useMemo(() => {
+        if (!data || !data.bill || data.bill.length < 2) return data;
+        return data.bill.find((x) => x.id === only) || wholeBill(data.bill);
+    }, [data, only]);
+    const shareId = only || id;
+    const part = only ? 1 : undefined;   // share only this company's invoice
     const [err, setErr] = useState('');
     const [size, setSize] = useState<InvoiceSize>('a5');
     const [custom, setCustom] = useState({ w: 210, h: 297 });
@@ -273,12 +307,12 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
     // Sharing: WhatsApp from the business number (when connected), else manual.
     const [sharing, setSharing] = useState(false);
     const [shareMsg, setShareMsg] = useState('');
-    const shareInfo = async () => (await api.get(`v1/sales/orders/${id}/share_link/`, { params: { base: window.location.origin } })).data;
+    const shareInfo = async () => (await api.get(`v1/sales/orders/${shareId}/share_link/`, { params: { base: window.location.origin, part } })).data;
     const sendWhatsApp = async () => {
         if (!id || sharing) return;
         setSharing(true); setShareMsg('');
         try {
-            const { data } = await api.post(`v1/sales/orders/${id}/send_whatsapp_invoice/`, { base: window.location.origin });
+            const { data } = await api.post(`v1/sales/orders/${shareId}/send_whatsapp_invoice/`, { base: window.location.origin, part });
             setShareMsg(data.message);
         } catch (e: any) {
             const d = e?.response?.data || {};
@@ -302,8 +336,8 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
         if (!editPf || savingPf) return;
         setSavingPf(true);
         try {
-            const { data } = await api.patch('v1/sales/orders/invoice_profile/', editPf);
-            setInv((v) => (v ? { ...v, profile: data } : v));
+            const { data: profile } = await api.patch('v1/sales/orders/invoice_profile/', editPf);
+            setData((v) => (v ? { ...v, profile, bill: v.bill?.map((x) => ({ ...x, profile })) } : v));
             setEditPf(null);
         } catch (e: any) { alert(e?.response?.data?.error || 'Could not save the details.'); }
         finally { setSavingPf(false); }
@@ -320,7 +354,7 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
         } catch { /* default */ }
         setAutoPrint(q.has('print'));
         api.get(token ? `v1/sales/public-invoice/${token}/` : `v1/sales/orders/${id}/trade_invoice/`)
-            .then(({ data }) => setInv(data))
+            .then((r) => setData(r.data))
             .catch((e) => setErr(e?.response?.data?.detail || 'Could not load the invoice.'));
     }, [id, token]);
 
@@ -477,14 +511,15 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
                     </div>
                 </div>
             )}
-            {!token && inv && (inv.parts?.length || 0) > 1 && (
+            {!token && bill && (
                 <div className="no-print mx-auto mb-4 flex w-fit flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-semibold text-amber-900">
-                    This bill was saved as {inv.parts!.length} invoices, one per company:
-                    {inv.parts!.map((pt) => (
-                        <a key={pt.id} href={pt.id.startsWith('off-') ? `/admin/trade/offline-invoice?id=${pt.id}&size=${size}${prices ? '' : '&prices=0'}` : `/admin/trade/invoice/${pt.id}?size=${size}${prices ? '' : '&prices=0'}`}
-                            className={`rounded-md border px-2.5 py-1 ${pt.id === inv.id ? 'border-amber-700 bg-amber-700 text-white' : 'border-amber-400 bg-white text-amber-900 hover:bg-amber-100'}`}>
-                            {pt.invoice_no}{pt.company ? ` · ${pt.company}` : ''}
-                        </a>
+                    Print:
+                    {[{ id: '', label: `One bill — all ${bill.length} companies` },
+                        ...bill.map((x) => ({ id: x.id, label: `${x.invoice_no}${x.company ? ` · ${x.company}` : ''}` }))].map((o) => (
+                        <button key={o.id} type="button" onClick={() => setOnly(o.id)} disabled={busy}
+                            className={`rounded-md border px-2.5 py-1 ${o.id === only ? 'border-amber-700 bg-amber-700 text-white' : 'border-amber-400 bg-white text-amber-900 hover:bg-amber-100'}`}>
+                            {o.label}
+                        </button>
                     ))}
                 </div>
             )}
@@ -492,7 +527,7 @@ export default function TradeInvoicePrint({ id, token }: { id?: string; token?: 
             {err && <p className="no-print text-center text-[14px] font-semibold text-red-600">{err}</p>}
             {!inv && !err && <p className="no-print text-center text-[14px] text-slate-500">Loading invoice…</p>}
 
-            {inv && !isSlip && !isHalf && <Sheet inv={inv} paper={paper} prices={prices} />}
+            {inv && !isSlip && !isHalf && <Sheet key={only} inv={inv} paper={paper} prices={prices} />}
             {inv && isHalf && (<>
                 {/* The strip itself, off screen: the sheets below are made from it. */}
                 <div aria-hidden className="inv-half no-print" style={{ position: 'absolute', left: -10000, top: 0, width: `${HALF.w}mm` }}>

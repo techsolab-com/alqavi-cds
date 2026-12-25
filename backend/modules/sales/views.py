@@ -442,7 +442,7 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
              .select_related('customer__area__parent__parent', 'staff', 'salesperson', 'company').filter(pk=pk).first())
         if not o:
             return Response({'detail': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
-        return Response(self.trade_invoice_payload(o, request.user))
+        return Response(self.trade_bill_payload(o, request.user))
 
     @action(detail=True, methods=['get'], permission_classes=[permissions.IsAdminUser])
     def share_link(self, request, pk=None):
@@ -452,7 +452,7 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
         o = scope_to_tenant(request.user, Order.objects.all(), 'tenant').select_related('customer').filter(pk=pk).first()
         if not o:
             return Response({'detail': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
-        return Response(share_info(o, request.query_params.get('base') or ''))
+        return Response(share_info(o, request.query_params.get('base') or '', part=bool(request.query_params.get('part'))))
 
     @action(detail=True, methods=['post'], permission_classes=[permissions.IsAdminUser])
     def send_whatsapp_invoice(self, request, pk=None):
@@ -462,8 +462,30 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
         o = scope_to_tenant(request.user, Order.objects.all(), 'tenant').select_related('customer').filter(pk=pk).first()
         if not o:
             return Response({'detail': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
-        ok, msg, info = send_invoice_whatsapp(o, request.data.get('base') or '', request.data.get('to') or '')
+        ok, msg, info = send_invoice_whatsapp(o, request.data.get('base') or '', request.data.get('to') or '',
+                                             part=bool(request.data.get('part')))
         return Response({'sent': ok, 'message': msg, **info}, status=200 if ok else 400)
+
+    @staticmethod
+    def bill_parts(o):
+        """Every invoice of the bill `o` belongs to, first one first (just [o] when the
+        bill is one invoice). Cancelled invoices are left out."""
+        gone = ('CANCELLED', 'REJECTED')
+        if not o.bill_ref or o.status in gone:
+            return [o]
+        return list(Order.objects.filter(bill_ref=o.bill_ref, tenant_id=o.tenant_id).exclude(status__in=gone)
+                    .select_related('customer__area__parent__parent', 'staff', 'salesperson', 'company')
+                    .order_by('tracking_id'))
+
+    @staticmethod
+    def trade_bill_payload(o, user=None):
+        """The invoice, plus `bill`: all invoices of the same bill. The customer gets ONE
+        printed bill for all companies; it is saved one invoice per company only so the
+        reports can be company-wise. The print page adds the parts up."""
+        out = OrderViewSet.trade_invoice_payload(o, user)
+        parts = OrderViewSet.bill_parts(o)
+        out['bill'] = [OrderViewSet.trade_invoice_payload(x, user) for x in parts] if len(parts) > 1 else []
+        return out
 
     @staticmethod
     def trade_invoice_payload(o, user=None):

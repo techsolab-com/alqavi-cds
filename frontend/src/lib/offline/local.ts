@@ -140,7 +140,11 @@ export async function answer(path: string, params: Record<string, any>): Promise
     const inv = P.match(/^v1\/sales\/orders\/(off-[^/]+)\/trade_invoice\/$/);
     if (inv) {
         const all = [...await idbAll<Entry>('queue'), ...await idbAll<Entry>('sent')];
-        for (const e of all) for (const p of e.print || []) if (p.id === inv[1]) return { data: p.data };
+        for (const e of all) for (const p of e.print || []) if (p.id === inv[1]) {
+            // `bill`: every invoice of the bill — printed as one (as the server sends it).
+            const parts = e.print || [];
+            return { data: { ...p.data, bill: parts.length > 1 ? parts.map((x) => x.data) : [] } };
+        }
         return null;
     }
     if (!snap) return null;
