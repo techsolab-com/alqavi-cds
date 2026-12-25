@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { REPORT_FROM } from '@/lib/reportDates';
 import PagedReport, { type PSection } from '@/components/trade/PagedReport';
 import {
     ConfirmBox, ReadBox, LABEL, FIELD, EDIT, ACTION_BTN, COA_SELECT, guardWindowClose, closeTradeWindow, downloadXlsx,
@@ -55,9 +56,9 @@ export default function TradeCreditCardReport() {
     const [payer, setPayer] = useState('');
     const [staffId, setStaffId] = useState('');
     const [q, setQ] = useState('');
-    const [fromOn, setFromOn] = useState(false);
-    const [from, setFrom] = useState(() => today().slice(0, 8) + '01');
-    const [toOn, setToOn] = useState(false);
+    const [fromOn, setFromOn] = useState(true);
+    const [from, setFrom] = useState(REPORT_FROM);
+    const [toOn, setToOn] = useState(true);
     const [to, setTo] = useState(today);
     const [rows, setRows] = useState<Row[] | null>(null);
     const [loading, setLoading] = useState(false);

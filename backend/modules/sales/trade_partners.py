@@ -125,7 +125,7 @@ def profit_statement(user, f, t):
     after all of them is the profit the partners share."""
     from .trade_reports import Ctx, _pl
     ctx = Ctx(SimpleNamespace(user=user, query_params={'date_from': f.isoformat(), 'date_to': t.isoformat()}))
-    _, inc, exp = _pl(ctx)
+    _, inc, exp = _pl(ctx, by_dates=True)
     groups = {}
     for kind, items in (('income', inc), ('expense', exp)):
         for a, v in items:

@@ -25,7 +25,7 @@ from rest_framework import permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from .trade_reports import (CASH_ACC, INV_ACC, R, Z, _batches, _company, _cust_accounts, _cust_name, _d, _dmy, _f, _ledger,
+from .trade_reports import (CASH_ACC, INV_ACC, R, Z, _batches, _company, _cust_accounts, _cust_name, _d, _dmy, _f, _ledger, _lines_of,
                             _odate, _order_lines, _orders, _out, Ctx)
 
 HALF = Decimal('0.5')
@@ -292,10 +292,9 @@ def r_credit_company_detail(ctx):
 def r_load_sheet(ctx):
     """Saleman Total Stock Issue Summary: what to load for the bills (products only, no amounts)."""
     _today_if_open(ctx)
-    from .models import OrderItem
     orders = list(_orders(ctx).only('id', 'tracking_id'))
     agg, prod = defaultdict(int), {}
-    for it in OrderItem.objects.filter(order__in=orders).select_related('product__stock'):
+    for it in _lines_of(orders):
         p = it.product
         k = p.id if p else None
         prod[k] = p
@@ -351,7 +350,7 @@ def r_return_summary(ctx):
 def r_saleman_day_closing(ctx):
     """How much cash to take from the saleman today."""
     _today_if_open(ctx)
-    from .models import OrderItem, TradeSaleReturnItem, Voucher, VoucherLine
+    from .models import TradeSaleReturnItem, Voucher, VoucherLine
     names = _staff_names(ctx)
     who = names.get(str(ctx.staff), '') if ctx.staff else 'All salemen'
     orders = list(_orders(ctx))
@@ -361,7 +360,7 @@ def r_saleman_day_closing(ctx):
     # Products: sold / returned (pieces incl. bonus) and their values.
     prod = {}
     agg = defaultdict(lambda: [0, 0, Z, Z, Z])   # sold units, returned units, sale value, discount, return value
-    for it in OrderItem.objects.filter(order__in=orders).select_related('product__stock'):
+    for it in _lines_of(orders):
         p = it.product; k = p.id if p else None; prod[k] = p
         a = agg[k]
         a[0] += (it.quantity or 0) + (it.bonus_quantity or 0)

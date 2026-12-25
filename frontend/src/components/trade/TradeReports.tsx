@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { REPORT_FROM } from '@/lib/reportDates';
 import { openPopup } from '@/lib/popup';
 import {
     FIELD, EDIT, ACTION_BTN, COA_SELECT, closeTradeWindow, downloadXlsx, ConfirmBox, FindCompanyWindow, ReturnFindProductWindow,
@@ -35,7 +36,6 @@ type Result = { title: string; subtitle: string; columns: { h: string; a: 'l' | 
 type Pick = { id: string; code: string; name: string } | null;
 
 const today = () => new Date().toISOString().slice(0, 10);
-const yearStart = () => `${new Date().getFullYear()}-01-01`;
 const show = (v: any) => (typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : v ?? '');
 const IN = `${EDIT} h-9 w-full !text-[15px] !font-normal`;
 const OFF = `${FIELD} h-9 w-full border-slate-300 bg-[#ececf3] !text-[15px] !font-normal text-slate-400`;
@@ -50,7 +50,7 @@ export default function TradeReports() {
     useEffect(() => { document.title = 'AL-QAVI TRADERS  Trade 1.0  ( Reports )'; }, []);
     const [cats, setCats] = useState<Cat[] | null>(null);
     const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
-    const [years, setYears] = useState<{ id: number; title: string; status: string }[]>([]);
+    const [years, setYears] = useState<{ id: number; title: string; status: string; from_date: string; to_date: string }[]>([]);
     const [areas, setAreas] = useState<{ id: number; name: string; main_name: string; district_name: string }[]>([]);
     const [accounts, setAccounts] = useState<Acc[] | null>(null);
     const [companies, setCompanies] = useState<any[]>([]);
@@ -98,7 +98,7 @@ export default function TradeReports() {
         setType((c?.reports.find(Boolean) as Rep | undefined)?.key || '');
     };
 
-    const [fromOn, setFromOn] = useState(true); const [from, setFrom] = useState(yearStart);
+    const [fromOn, setFromOn] = useState(true); const [from, setFrom] = useState(REPORT_FROM);
     const [toOn, setToOn] = useState(true); const [to, setTo] = useState(today);
     // Opened with ?from=&to= (e.g. a month from Salesman Targets): start on those dates.
     useEffect(() => {
@@ -107,15 +107,18 @@ export default function TradeReports() {
         if (ok(q.get('from'))) setFrom(q.get('from')!);
         if (ok(q.get('to'))) setTo(q.get('to')!);
     }, []);
-    // The day's reports (load sheet, returns, saleman day closing, cash closing) open on today.
-    useEffect(() => {
-        if (['load_sheet', 'return_summary', 'saleman_day_closing', 'daily_cash_flow'].includes(type) && !new URLSearchParams(window.location.search).get('from')) {
-            const d = today(); setFrom(d); setTo(d); setFromOn(true); setToOn(true);
-        }
-    }, [type]); // eslint-disable-line react-hooks/exhaustive-deps
     const [staffId, setStaffId] = useState('');
     const [cheque, setCheque] = useState('');
     const [fy, setFy] = useState('');
+    // A chosen year sets the dates (up to today); none = back to every year.
+    const pickFy = (id: string) => {
+        setFy(id);
+        const y = years.find((x) => String(x.id) === id);
+        const end = y ? String(y.to_date).slice(0, 10) : today();
+        setFrom(y ? String(y.from_date).slice(0, 10) : REPORT_FROM);
+        setTo(end < today() ? end : today());
+        setFromOn(true); setToOn(true);
+    };
     const [typed, setTyped] = useState('');
     const [picks, setPicks] = useState<Record<string, Pick>>({});
     const [finder, setFinder] = useState<string | null>(null);
@@ -210,7 +213,7 @@ export default function TradeReports() {
                                 <option value="cheque">Cheques only</option><option value="uncleared">Cheques un-clear</option><option value="cleared">Cheques cleared</option>
                             </select>
                             <span className={lbl(uses('fy'))}>Financial Year</span><span />
-                            <select value={fy} disabled={!uses('fy')} onChange={(e) => setFy(e.target.value)} className={sel(uses('fy'))}>
+                            <select value={fy} disabled={!uses('fy')} onChange={(e) => pickFy(e.target.value)} className={sel(uses('fy'))}>
                                 <option value="">The year of the To Date</option>
                                 {years.map((y) => <option key={y.id} value={y.id}>{y.title}{y.status === 'active' ? ' (Active)' : ''}</option>)}
                             </select>

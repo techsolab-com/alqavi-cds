@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from django.db.models import Q
 
-from .trade_reports import (R, Z, _company, _cust_accounts, _d, _dmy, _f, _items, _ledger, _odate, _orders, _out, _products,
+from .trade_reports import (R, Z, _company, _cust_accounts, _d, _dmy, _f, _items, _ledger, _odate, _of_company, _orders, _out, _products,
                             _order_lines, _returns, _sup, _vline_date, r_ledger)
 
 BUCKETS = [(30, '0-30'), (60, '31-60'), (90, '61-90'), (180, '91-180'), (None, 'Over 180')]
@@ -292,7 +292,12 @@ def r_supplier_outstanding(ctx):
     from .vouchers import account_balance
     from modules.company.models import LedgerAccount
     pur, ret, paid = defaultdict(lambda: Z), defaultdict(lambda: Z), defaultdict(lambda: Z)
-    for po in ctx.scope(PurchaseOrder.objects.filter(status__in=['RECEIVED', 'RETURNED'])).only('supplier_id', 'status', 'total_amount', 'paid_amount'):
+    pos = ctx.scope(PurchaseOrder.objects.filter(status__in=['RECEIVED', 'RETURNED']))
+    if ctx.dfrom:
+        pos = pos.filter(order_date__date__gte=ctx.dfrom)
+    if ctx.dto:
+        pos = pos.filter(order_date__date__lte=ctx.dto)
+    for po in pos.only('supplier_id', 'status', 'total_amount', 'paid_amount'):
         (pur if po.status == 'RECEIVED' else ret)[po.supplier_id] += _d(po.total_amount)
         if po.status == 'RECEIVED':
             paid[po.supplier_id] += _d(po.paid_amount)
@@ -305,7 +310,7 @@ def r_supplier_outstanding(ctx):
         rows.append(R(a.acc_id, a.name, a.cell_no or '', _f(pur[s]), _f(ret[s]), _f(paid[s]), _f(bal)))
     tot = ['Total', f'{len(rows)} suppliers', '', *_sum_cols(rows, range(3, 7))]
     return _out('Supplier Outstanding Report', ctx, [('Acc ID', 'l'), ('Supplier', 'l'), ('Cell', 'l'), ('Purchases', 'r'), ('Returns', 'r'),
-                                                     ('Paid on bills', 'r'), ('Balance (to pay)', 'r')], rows, tot, subtitle='All time, balance as on today')
+                                                     ('Paid on bills', 'r'), ('Balance (to pay)', 'r')], rows, tot, subtitle=f'Purchases, returns and paid: {ctx.period()} · balance as on today')
 
 
 def r_supplier_payments(ctx):
@@ -351,12 +356,12 @@ def _pct(pr, net):
 
 
 def _items_for(ctx):
-    qs = _items(ctx).select_related('product__category', 'order__staff')
+    items = _items(ctx)
     if ctx.company:
-        qs = qs.filter(Q(product__stock__product__company_id=ctx.company) | Q(order__company_id=ctx.company))
+        items = [it for it in items if _of_company(it.product, ctx.company) or str(it.order.company_id) == str(ctx.company)]
     if ctx.product:
-        qs = qs.filter(product_id=ctx.product.pk)
-    return qs
+        items = [it for it in items if it.product_id == ctx.product.pk]
+    return items
 
 
 def r_sale_category(ctx):
@@ -785,7 +790,7 @@ def r_supplier_profit(ctx):
                      .order_by('purchase_order__order_date', 'id').values_list('product_id', 'purchase_order__supplier__name')):
         last[sp] = name
     agg = defaultdict(lambda: [0, 0, Z, Z])
-    for it in _items_for(ctx).select_related('product__supplier'):
+    for it in _items_for(ctx):
         p = it.product
         sp = getattr(getattr(p, 'stock', None), 'product_id', None) if p else None
         name = last.get(sp) or (p.supplier.name if p and p.supplier_id else '') or '(no purchase found)'

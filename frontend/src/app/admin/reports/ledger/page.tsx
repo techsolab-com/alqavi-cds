@@ -1,5 +1,6 @@
 'use client';
 
+import { REPORT_FROM } from '@/lib/reportDates';
 import { useState, useEffect } from 'react';
 import { Search, Printer, FileSpreadsheet, Loader2, BookUser } from 'lucide-react';
 import api from '@/lib/axios';
@@ -14,8 +15,8 @@ import toast from 'react-hot-toast';
 export default function CustomerLedgerReport() {
     const [customers, setCustomers] = useState<any[]>([]);
     const [customerId, setCustomerId] = useState('');
-    const [dateFrom, setDateFrom] = useState('');
-    const [dateTo, setDateTo] = useState('');
+    const [dateFrom, setDateFrom] = useState(REPORT_FROM);
+    const [dateTo, setDateTo] = useState(() => new Date().toISOString().slice(0, 10));
     const [loading, setLoading] = useState(false);
     const [data, setData] = useState<any>(null);
 

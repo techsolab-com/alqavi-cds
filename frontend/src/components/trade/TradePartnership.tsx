@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
+import { REPORT_FROM } from '@/lib/reportDates';
 import PagedReport, { type PSection } from '@/components/trade/PagedReport';
 import {
     ConfirmBox, ReadBox, LABEL, FIELD, EDIT, ACTION_BTN, COA_SELECT, guardWindowClose, closeTradeWindow,
@@ -565,10 +566,10 @@ function InvRateTotal({ list }: { list: Partner[] }) {
    days it was in and the return it earned — amount × rate × days ÷ 365. */
 /* One investor's details, with their own From / To dates (Investors tab). */
 function InvestorPanel({ p }: { p?: Partner }) {
-    const [fromOn, setFromOn] = useState(false);
-    const [from, setFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
+    const [fromOn, setFromOn] = useState(true);
+    const [from, setFrom] = useState(REPORT_FROM);
     const [to, setTo] = useState(today);
-    const [applied, setApplied] = useState({ fromOn: false, from, to });
+    const [applied, setApplied] = useState({ fromOn: true, from, to });
     const dirty = applied.fromOn !== fromOn || (fromOn && applied.from !== from) || applied.to !== to;
     if (!p) return <div className="flex h-full items-center justify-center px-4 text-center text-[13px] text-slate-500">Search an investor and click the name to see each amount invested and the return it earned.</div>;
     return (
@@ -663,13 +664,13 @@ function ReportTab({ kind, all }: { kind: Kind; all: Partner[] }) {
         return q === 'both' || q === 'partner' || q === 'investor' ? q : kind;
     });
     const [pid, setPid] = useState('');
-    const [fromOn, setFromOn] = useState(false);
-    const [from, setFrom] = useState(() => `${new Date().getFullYear()}-01-01`);
+    const [fromOn, setFromOn] = useState(true);
+    const [from, setFrom] = useState(REPORT_FROM);
     const [to, setTo] = useState(today);
     const [st, setSt] = useState<any>(null);
     const [inv, setInv] = useState<any[] | null>(null);
     // The dates take effect on Apply (summary and statement together).
-    const [applied, setApplied] = useState<{ fromOn: boolean; from: string; to: string }>(() => ({ fromOn: false, from: `${new Date().getFullYear()}-01-01`, to: today() }));
+    const [applied, setApplied] = useState<{ fromOn: boolean; from: string; to: string }>(() => ({ fromOn: true, from: REPORT_FROM, to: today() }));
     const dirty = applied.fromOn !== fromOn || (fromOn && applied.from !== from) || applied.to !== to;
     const apply = () => {
         if (fromOn && from > to) { toast.error('The From date is after the To date.'); return; }

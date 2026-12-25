@@ -287,15 +287,16 @@ export function SidePanel({ alerts }: { alerts: { label: string; n: number | nul
         return () => window.removeEventListener('focus', load);
     }, []);
     const biz = (t: string) => () => openPopup(`/admin/trade/business?tab=${t}`);
-    const rep = (k: string) => () => openPopup(`/admin/trade/reports?cat=408&report=${k}`);
+    const rep = (k: string, dates = '') => () => openPopup(`/admin/trade/reports?cat=408&report=${k}${dates}`);
+    const day = new Date().toISOString().slice(0, 10), forToday = `&from=${day}&to=${day}`;   // these tiles are today's figures
     const rows = f && f.allowed ? [
         { label: 'Market Credit (to receive)', v: f.market_credit, tone: 'text-amber-700', open: biz('credit') },
         { label: 'Payable to Suppliers', v: f.payable, tone: 'text-red-600', open: biz('suppliers') },
         { label: 'Godown Stock (pur. rate)', v: f.stock, tone: 'text-slate-800', open: biz('stock') },
-        { label: 'Cash in Hand', v: f.cash, tone: f.cash < 0 ? 'text-red-600' : 'text-emerald-700', open: rep('daily_cash_flow') },
+        { label: 'Cash in Hand', v: f.cash, tone: f.cash < 0 ? 'text-red-600' : 'text-emerald-700', open: rep('daily_cash_flow', forToday) },
         { label: 'Business Worth', v: f.worth, tone: 'text-[#2B2F8F]', open: biz('summary') },
         { label: "Today's Sale", v: f.today_sale, sub: `${f.today_bills} bills`, tone: 'text-[#2B2F8F]', open: biz('sale') },
-        { label: "Today's Recovery", v: f.today_recovery, tone: 'text-emerald-700', open: rep('daily_cash_flow') },
+        { label: "Today's Recovery", v: f.today_recovery, tone: 'text-emerald-700', open: rep('daily_cash_flow', forToday) },
         { label: "Today's Profit", v: f.today_profit, tone: f.today_profit < 0 ? 'text-red-600' : 'text-blue-700', open: biz('sale') },
     ] : [];
     const maxCredit = Math.max(1, ...(f?.credit_by_saleman || []).map((c) => c.amount));

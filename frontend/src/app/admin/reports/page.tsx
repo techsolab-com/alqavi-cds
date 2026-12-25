@@ -1,5 +1,6 @@
 'use client';
 
+import { REPORT_FROM } from '@/lib/reportDates';
 import { useState, useEffect, useCallback, useMemo, Suspense, useRef } from 'react';
 import {
     BarChart3, Calendar, Printer, FileSpreadsheet,
@@ -175,7 +176,7 @@ function ReportsEngineInner() {
         category: (searchParams.get('type') || '') as string,
         view: '',
         subView: '',
-        dateFrom: new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0],
+        dateFrom: REPORT_FROM,
         dateTo: new Date().toISOString().split('T')[0],
         productSearch: '',
         supplierId: '',
@@ -630,7 +631,7 @@ function ReportsEngineInner() {
     const resetFilters = () => {
         setFilters({
             branch: '', category: '', view: '', subView: '',
-            dateFrom: new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0],
+            dateFrom: REPORT_FROM,
             dateTo: new Date().toISOString().split('T')[0],
             productSearch: '', supplierId: '', customerId: '', categoryId: '',
             brandSearch: '', minPrice: '', maxPrice: '', areaSearch: '',

@@ -19,7 +19,7 @@ import re
 from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Case, DateField, F, Q, When
+from django.db.models import Case, DateField, F, Q, Sum, When
 from rest_framework import permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
@@ -147,6 +147,13 @@ def R(*cells, t=None):
 
 
 # ───────────────────────── shared look-ups ─────────────────────────
+
+MAX_BILLS, MAX_LINES = 1500, 6000   # a detail report lists at most these (the latest); its total is of all
+
+
+def _cut_note(what):
+    return R(f'Showing {what} - the total is of all of them. Choose shorter dates to list the older ones.', t='g')
+
 
 def _company(p):
     sp = getattr(getattr(p, 'stock', None), 'product', None)
@@ -478,10 +485,30 @@ def r_sale_area(ctx):
     return _sale_group(ctx, 'Sale Summary (Area-wise)', ['Area'], lambda o, a: _cust_name(o, a)[2] or '(no area)')
 
 
-def _items(ctx):
+def _lines_of(orders):
+    """The bill lines of these orders, each with its order and product (with company and category).
+    Every order and product is read once and shared by its lines: joined to each line, a few years
+    of bills took over a minute to read."""
+    from modules.products.models import Product
     from .models import OrderItem
-    return (OrderItem.objects.filter(order__in=_orders(ctx))
-            .select_related('order', 'product__stock__product__company'))
+    by_id = {o.pk: o for o in orders}
+    items = list(OrderItem.objects.filter(order__in=list(by_id)).only(
+        'id', 'order_id', 'product_id', 'quantity', 'bonus_quantity', 'price', 'discount', 'cost_price'))
+    prods = {p.pk: p for p in Product.objects.filter(pk__in={it.product_id for it in items if it.product_id})
+             .select_related('stock__product__company', 'category', 'supplier')}
+    for it in items:
+        it.order = by_id[it.order_id]
+        it.product = prods.get(it.product_id)
+    return items
+
+
+def _items(ctx):
+    return _lines_of(_orders(ctx).select_related('staff'))
+
+
+def _of_company(p, company):
+    sp = getattr(getattr(p, 'stock', None), 'product', None)
+    return bool(sp and str(sp.company_id) == str(company))
 
 
 def r_sale_company(ctx):
@@ -673,10 +700,14 @@ def _is_pl(acc):
     return g[:1] in ('4', '5')
 
 
-def _balances(ctx):
-    """{account: (debit, credit)} up to the end date; income / expense from the financial year start."""
+def _balances(ctx, by_dates=False):
+    """{account: (debit, credit)} up to the end date; income / expense from the financial year start.
+    by_dates (income statements, profit sharing): income / expense from the From date, over as many
+    years as it covers, unless a financial year was chosen."""
     upto = ctx.dto or datetime.date.today()
     fy_start = ctx.fy.from_date if ctx.fy else None
+    if by_dates and ctx.dfrom and not ctx.q.get('financial_year'):
+        fy_start = None
     bal = defaultdict(lambda: [Z, Z])
     for d, no, acc, det, dr, cr, st in _ledger(ctx, upto=upto):
         if _is_pl(acc) and fy_start and d < fy_start:
@@ -704,16 +735,19 @@ def r_chart_of_account(ctx):
 
 
 def r_journal(ctx):
-    rows, td, tc, cur = [], Z, Z, None
-    for d, no, acc, det, dr, cr, st in _ledger(ctx, upto=ctx.dto, since=ctx.dfrom):
-        if ctx.staff and str(st or '') != str(ctx.staff):
-            continue
-        if len(rows) > 6000:
-            break
+    rows, cur = [], None
+    entries = [e for e in _ledger(ctx, upto=ctx.dto, since=ctx.dfrom) if not ctx.staff or str(e[6] or '') == str(ctx.staff)]
+    td, tc = sum((e[4] for e in entries), Z), sum((e[5] for e in entries), Z)   # of every entry, listed or not
+    if len(entries) > MAX_LINES:
+        k = len(entries) - MAX_LINES
+        while k < len(entries) and entries[k][1] == entries[k - 1][1]:   # start on a whole voucher
+            k += 1
+        rows.append(_cut_note(f'the latest {len(entries) - k:,} of {len(entries):,} entries'))
+        entries = entries[k:]
+    for d, no, acc, det, dr, cr, st in entries:
         if no != cur:
             rows.append(R(f'{no}  ·  {_dmy(d)}', t='g')); cur = no
         rows.append(R(_dmy(d), no, acc.acc_id, acc.name, det, _f(dr) if dr else '', _f(cr) if cr else ''))
-        td += dr; tc += cr
     return _out('Journal', ctx, [('Date', 'l'), ('Voucher', 'l'), ('Acc ID', 'l'), ('Account', 'l'), ('Detail', 'l'), ('Debit', 'r'), ('Credit', 'r')],
                 rows, ['Total', '', '', '', '', _f(td), _f(tc)])
 
@@ -806,15 +840,15 @@ def r_trial_balance(ctx):
                 subtitle=f'As on {_dmy(ctx.dto or datetime.date.today())}' + (f' · FY {ctx.fy.title}' if ctx.fy else ''))
 
 
-def _pl(ctx):
-    bal = _balances(ctx)
+def _pl(ctx, by_dates=False):
+    bal = _balances(ctx, by_dates)
     inc = sorted(((a, bal[a][1] - bal[a][0]) for a in bal if str(a.group.code if a.group_id else '')[:1] == '4'), key=lambda x: x[0].acc_id)
     exp = sorted(((a, bal[a][0] - bal[a][1]) for a in bal if str(a.group.code if a.group_id else '')[:1] == '5'), key=lambda x: x[0].acc_id)
     return bal, [x for x in inc if abs(x[1]) >= Decimal('0.005')], [x for x in exp if abs(x[1]) >= Decimal('0.005')]
 
 
 def r_profit_loss(ctx):
-    _, inc, exp = _pl(ctx)
+    _, inc, exp = _pl(ctx, by_dates=True)
     rows = [R('Income', t='g')] + [R(a.acc_id, a.name, _f(v)) for a, v in inc]
     ti = sum((v for _, v in inc), Z)
     rows += [R('', 'Total Income', _f(ti), t='s'), R('Expenses', t='g')] + [R(a.acc_id, a.name, _f(v)) for a, v in exp]
@@ -822,6 +856,8 @@ def r_profit_loss(ctx):
     rows.append(R('', 'Total Expenses', _f(te), t='s'))
     np_ = ti - te
     start = ctx.dfrom or (ctx.fy.from_date if ctx.fy else None)
+    if ctx.q.get('financial_year') and ctx.fy and start < ctx.fy.from_date:
+        start = ctx.fy.from_date
     return _out('Profit and Loss', ctx, [('Acc ID', 'l'), ('Account', 'l'), ('Amount', 'r')], rows,
                 ['', 'Net Profit' if np_ >= 0 else 'Net Loss', _f(abs(np_))],
                 subtitle=f'From {_dmy(start)} To {_dmy(ctx.dto or datetime.date.today())}' if start else ctx.period())
@@ -1056,11 +1092,14 @@ def _sale_detail(ctx, mode):
     orders = _orders(ctx)
     if mode == 'customer':
         orders = orders.filter(customer_id=ctx.customer_acc.customer_id)
-    orders = sorted(orders.select_related('staff'), key=lambda o: (_odate(o), o.tracking_id))[:1500]
+    orders = sorted(orders.select_related('staff'), key=lambda o: (_odate(o), o.tracking_id))
+    n, tn = len(orders), sum((_d(o.total_amount) for o in orders), Z)
+    tq = OrderItem.objects.filter(order__in=[o.pk for o in orders]).aggregate(q=Sum('quantity'))['q'] or 0
+    orders = orders[-MAX_BILLS:]   # the latest
     lines = defaultdict(list)
-    for it in OrderItem.objects.filter(order__in=orders).select_related('product').order_by('id'):
+    for it in sorted(_lines_of(orders), key=lambda x: x.pk):
         lines[it.order_id].append(it)
-    rows, tq, tn = [], 0, Z
+    rows = [_cut_note(f'the latest {MAX_BILLS:,} of {n:,} invoices')] if n > MAX_BILLS else []
     for o in orders:
         code, name, area = _cust_name(o, accs)
         rows.append(R(f'{o.tracking_id}  ·  {_dmy(_odate(o))}  ·  {code} {name}{"  ·  " + area if area else ""}{"  ·  " + o.staff.name if o.staff_id else ""}', t='g'))
@@ -1068,10 +1107,9 @@ def _sale_detail(ctx, mode):
             gross = _d(it.price) * (it.quantity or 0)
             rows.append(R(it.product.sku if it.product else '', it.product.product_name if it.product else '', it.quantity, it.bonus_quantity or '',
                           _f(it.price), _f(it.discount), _f(gross - _d(it.discount))))
-            tq += it.quantity or 0
-        rows.append(R('', f'Net {o.tracking_id}', '', '', '', '', _f(o.total_amount), t='s')); tn += _d(o.total_amount)
+        rows.append(R('', f'Net {o.tracking_id}', '', '', '', '', _f(o.total_amount), t='s'))
     return _out(title, ctx, [('PID', 'l'), ('Product Name', 'l'), ('Qty', 'r'), ('Bonus', 'r'), ('TP', 'r'), ('Disc', 'r'), ('Net', 'r')],
-                rows, ['Total', f'{len(orders)} invoices', tq, '', '', '', _f(tn)],
+                rows, ['Total', f'{n} invoices', tq, '', '', '', _f(tn)],
                 subtitle=ctx.period() + (f' · {ctx.customer_acc.name}' if mode == 'customer' else ''))
 
 
@@ -1096,15 +1134,17 @@ def _return_detail(ctx, mode):
     rets = _returns(ctx)
     if mode == 'customer':
         rets = rets.filter(customer_id=ctx.customer_acc.customer_id)
-    rows, tn, n = [], Z, 0
-    for r in rets.order_by('return_date', 'return_no').prefetch_related('items__product')[:1500]:
-        n += 1
+    n, tn = 0, Z
+    for a, b in rets.values_list('net_amount', 'less_amount'):
+        n += 1; tn += _d(a) - _d(b)
+    rows = [_cut_note(f'the latest {MAX_BILLS:,} of {n:,} returns')] if n > MAX_BILLS else []
+    for r in reversed(rets.order_by('-return_date', '-return_no').prefetch_related('items__product')[:MAX_BILLS]):
         rows.append(R(f'{r.return_no}  ·  {_dmy(r.return_date)}  ·  {r.customer_name or ""}{"  ·  " + r.staff.name if r.staff_id else ""}', t='g'))
         for it in r.items.all():
             rows.append(R(it.product.sku if it.product else '', it.product.product_name if it.product else '', it.quantity, it.bonus_quantity or '',
                           _f(it.price), _f(it.discount), _f(_d(it.price) * (it.quantity or 0) - _d(it.discount))))
         net = _d(r.net_amount) - _d(r.less_amount)
-        rows.append(R('', f'Net {r.return_no}', '', '', '', '', _f(net), t='s')); tn += net
+        rows.append(R('', f'Net {r.return_no}', '', '', '', '', _f(net), t='s'))
     return _out(title, ctx, [('PID', 'l'), ('Product Name', 'l'), ('Qty', 'r'), ('Bonus', 'r'), ('TP', 'r'), ('Disc', 'r'), ('Net', 'r')],
                 rows, ['Total', f'{n} returns', '', '', '', '', _f(tn)], subtitle=ctx.period() + (f' · {ctx.customer_acc.name}' if mode == 'customer' else ''))
 
@@ -1220,12 +1260,11 @@ def r_recovery_company(ctx):
 def r_challan_area(ctx):
     """Loading sheet: for each area, the products of the invoices in the period (qty, bonus, cartons)."""
     accs = _cust_accounts(ctx)
-    from .models import OrderItem
     orders = list(_orders(ctx))
     area_of = {o.id: (_cust_name(o, accs)[2] or '(no area)') for o in orders}
     agg = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     names = {}
-    for it in OrderItem.objects.filter(order__in=orders).select_related('product'):
+    for it in _lines_of(orders):
         p = it.product
         k = p.id if p else None
         names[k] = (p.sku if p else '', p.product_name if p else '(deleted)', p.carton_qty if p else 0)
@@ -1247,7 +1286,7 @@ def _two_level(ctx, title, outer_h, inner_h, outer, inner, items=True):
     """Sale totals grouped by outer -> inner (e.g. saleman -> area)."""
     agg = defaultdict(lambda: defaultdict(lambda: [0, Z, Z]))
     if items:
-        for it in _items(ctx).select_related('order__staff'):
+        for it in _items(ctx):
             gross = _d(it.price) * (it.quantity or 0)
             a = agg[outer(it)][inner(it)]
             a[0] += it.quantity or 0; a[1] += gross; a[2] += gross - _d(it.discount)
@@ -1285,8 +1324,10 @@ def r_company_specific(ctx):
     if not ctx.company:
         return _out('Company-Wise (Specific)', ctx, [('', 'l')], [R('Find the company first.')], subtitle='')
     agg = defaultdict(lambda: [0, 0, Z, Z])
-    for it in _items(ctx).filter(product__stock__product__company_id=ctx.company):
+    for it in _items(ctx):
         p = it.product
+        if not _of_company(p, ctx.company):
+            continue
         a = agg[(p.sku or '', p.product_name)]
         gross = _d(it.price) * (it.quantity or 0)
         a[0] += it.quantity or 0; a[1] += it.bonus_quantity or 0; a[2] += gross; a[3] += gross - _d(it.discount)
@@ -1458,7 +1499,7 @@ def r_trial_short(ctx):
 def r_income_short(ctx):
     from modules.company.models import AccountGroup
     groups = {g.id: g for g in ctx.scope(AccountGroup.objects.all())}
-    _, inc, exp = _pl(ctx)
+    _, inc, exp = _pl(ctx, by_dates=True)
     gi, ge = _by_group(ctx, inc, groups), _by_group(ctx, exp, groups)
     ti, te = sum((v for _, v in gi), Z), sum((v for _, v in ge), Z)
     rows = ([R('Income', t='g')] + [R(g.code, g.name, _f(v)) for g, v in gi] + [R('', 'Total Income', _f(ti), t='s'), R('Expenses', t='g')]
@@ -1977,7 +2018,7 @@ CATEGORIES = [
         ('dead_parties', 'Dead Parties (no sale in the dates)', [F_D, F_S, F_A], 'rpt_account_balances'),
         None,
         ('payable_aging', 'Payable Aging (Supplier-wise)', [F_D], 'rpt_account_balances'),
-        ('supplier_outstanding', 'Supplier Outstanding Report', [], 'rpt_account_balances'),
+        ('supplier_outstanding', 'Supplier Outstanding Report', [F_D], 'rpt_account_balances'),
         ('supplier_payments', 'Supplier Payment History', [F_D, 'find?:supplier'], 'rpt_journal'),
     ]),
     ('410', '410-Sales Analysis', [
