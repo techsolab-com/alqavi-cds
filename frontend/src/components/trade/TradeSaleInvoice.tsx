@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X, Loader2, Printer, Save } from 'lucide-react';
+import { Search, X, Loader2, Printer, Save, Receipt, FileInput, FileText, List, Plus, Pencil, Trash2, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
 import { pn, tip } from '@/lib/productName';
@@ -207,6 +207,23 @@ const GRID_COLS: { h: string; w?: string; right?: boolean }[] = [
     { h: 'Retail', w: '6%' }, { h: 'SubTotal', w: '7.5%' }, { h: 'Special Disc %', w: '5%' }, { h: 'Shelf Rent %', w: '5%' },
     { h: 'Dis.Amt', w: '8.5%' }, { h: 'Net Amt', w: '9.5%' },
 ];
+
+/* A titled section of a window (the reference layout's "Customer Information", "Product Info" …). */
+export function Panel({ title, right, children, className = '' }: { title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
+    return (
+        <section className={`flex min-w-0 flex-col overflow-hidden rounded-md border border-[#7d97c9] bg-[#f7f9ff] shadow-sm ${className}`}>
+            <div className="flex h-[24px] shrink-0 items-center gap-2 border-b border-[#9db2db] bg-gradient-to-b from-[#eaf1ff] to-[#c7d8f4] px-2">
+                <span className="shrink-0 whitespace-nowrap text-[13.5px] font-black uppercase tracking-wide text-[#163a7c]">{title}</span>
+                <span className="ml-auto flex min-w-0 items-center gap-1.5">{right}</span>
+            </div>
+            <div className="min-w-0 p-1.5">{children}</div>
+        </section>
+    );
+}
+export const ROW_LABEL = 'truncate text-[13.5px] font-bold text-slate-900';
+export const BAND_BTN = 'flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-white/60 bg-white/95 px-3 text-[13.5px] font-bold text-[#17469c] shadow-sm hover:bg-white active:translate-y-px disabled:opacity-50';
+export const HEAD_BTN = 'h-[18px] shrink-0 rounded border border-slate-400 px-1.5 text-[11.5px] font-bold text-slate-800';
+export const BAR_BTN = 'flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#8c2a2a]/60 bg-gradient-to-b from-white to-[#ece4e4] px-3 text-[14px] font-bold text-slate-900 shadow-sm hover:to-[#e2d4d4] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ReadBox({ value, className = '' }: { value: React.ReactNode; className?: string }) {
     const sized = /(^|\s)(w-|flex-)/.test(className);
@@ -2408,25 +2425,27 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                 <span className="text-[13px] font-semibold text-slate-800">AL-QAVI TRADERS&nbsp;&nbsp;&nbsp;Trade 1.0&nbsp;&nbsp;( {counter ? 'Counter Sale' : 'Sale Invoice'} )</span>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 px-3 pb-2 pt-1.5">
-                <div className="flex shrink-0 items-baseline gap-4">
-                    <h1 className="text-[24px] font-black leading-none tracking-tight text-[#1f2bd6]">{counter ? 'Counter Sale' : 'Sale'}</h1>
-                    {late && num(late.late_amount) > 0 && (() => {
-                        const lb = late.bills.filter((b: any) => b.late_days > 0);
-                        const old = lb[0];
-                        const tip = [...(num(late.opening) > 0 ? [`Old balance ${fmt(num(late.opening))}`] : []),
-                            ...lb.map((b: any) => `${b.no} · ${ymd(b.date)} · ${fmt(num(b.owed))} · ${b.late_days} days late`)].join('\n');
-                        return (
-                            <span className="animate-pulse truncate text-[14px] font-black text-red-600" title={tip}>
-                                ⚠ LATE: {fmt(num(late.late_amount))} not paid on time{lb.length ? ` — ${lb.length} bill${lb.length > 1 ? 's' : ''}` : ''}
-                                {old ? `, oldest ${old.no} ${old.late_days} days late` : num(late.opening) > 0 ? ' (old balance)' : ''} · Balance {fmt(num(late.balance))}
-                            </span>
-                        );
-                    })()}
-                    {/* Schemes: the offer on the product being added, and the bill slab. */}
-                    <span className="ml-auto flex min-w-0 items-center gap-2 self-center">
+            <div className="flex min-h-0 flex-1 flex-col gap-1.5 px-2.5 pb-2 pt-1.5">
+                {/* Title band — the window's name, its notices (late payments, offers, slab, quotation) and the quotation / print buttons */}
+                <div className="flex h-[46px] shrink-0 items-center gap-3 rounded-md bg-gradient-to-r from-[#17469c] via-[#1f5bbf] to-[#2c74d6] px-3 shadow-sm">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white/95 text-[#17469c]"><Receipt size={20} strokeWidth={2.4} /></span>
+                    <h1 className="shrink-0 text-[24px] font-black leading-none tracking-tight text-white">{counter ? 'Counter Sale' : 'New Sale Invoice'}</h1>
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                        {late && num(late.late_amount) > 0 && (() => {
+                            const lb = late.bills.filter((b: any) => b.late_days > 0);
+                            const old = lb[0];
+                            const tip = [...(num(late.opening) > 0 ? [`Old balance ${fmt(num(late.opening))}`] : []),
+                                ...lb.map((b: any) => `${b.no} · ${ymd(b.date)} · ${fmt(num(b.owed))} · ${b.late_days} days late`)].join('\n');
+                            return (
+                                <span className="min-w-0 animate-pulse truncate rounded bg-red-600 px-2 py-0.5 text-[13.5px] font-black text-white" title={tip}>
+                                    ⚠ LATE: {fmt(num(late.late_amount))} not paid on time{lb.length ? ` — ${lb.length} bill${lb.length > 1 ? 's' : ''}` : ''}
+                                    {old ? `, oldest ${old.no} ${old.late_days} days late` : num(late.opening) > 0 ? ' (old balance)' : ''} · Balance {fmt(num(late.balance))}
+                                </span>
+                            );
+                        })()}
+                        {/* Schemes: the offer on the product being added, and the bill slab. */}
                         {p && (bonusSch || discSch) && (
-                            <span className="truncate rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[13px] font-semibold text-emerald-800"
+                            <span className="min-w-0 truncate rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[13px] font-semibold text-emerald-800"
                                 title="Filled into Bon(U) / Special Disc % — you can still change them">
                                 Offer: {[bonusSch?.offer, discSch?.offer].filter(Boolean).join(' · ')}
                             </span>
@@ -2445,135 +2464,138 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                         )}
                         {quoteRef.current && <span className="shrink-0 rounded bg-indigo-100 px-2 py-0.5 text-[12.5px] font-semibold text-indigo-800">From quotation {quoteRef.current.no}</span>}
                     </span>
+                    <button type="button" onClick={openQuotes} className={BAND_BTN} title="Bill an open quotation"><FileInput size={15} /> From Quot.</button>
+                    <button type="button" onClick={saveQuotation} disabled={!lines.length} className={BAND_BTN} title="Save the lines as a quotation (no stock taken) and print it"><FileText size={15} /> Save as Quot.</button>
+                    <button type="button" onClick={() => openSaleRecords()} className={BAND_BTN} title="Sale / sale return records"><List size={15} /> <span className="underline">V</span>iew</button>
                 </div>
 
-                {/* Row 1 — customer / product / stock */}
-                <div className="flex shrink-0 items-center gap-2">
-                    <button type="button" onClick={() => setShowFindCust(true)}
-                        className="h-8 shrink-0 rounded-md border-2 border-[#5c4a2a] bg-gradient-to-b from-[#fff1d6] to-[#f3d9a8] px-3 text-[13px] font-black text-[#3b2a10] shadow-sm hover:from-[#ffe7bd] active:translate-y-px">
-                        Find Customer
-                    </button>
-                    <input ref={custRef} value={custInput} onChange={(e) => { setCustInput(e.target.value); if (customer) setCustomer(null); }}
-                        onKeyDown={onEnter(resolveCustomer)} placeholder="Code" className={`${EDIT} w-[150px] shrink-0`} aria-label="Customer code" />
-                    <ReadBox value={customer ? `${custName(customer)}${customer.area_name ? `  ·  ${customer.area_name}` : ''}` : ''} className="min-w-0 flex-[1.15]" />
-                    <span className={`${LABEL} ml-2 text-[14.5px]`}>Product</span>
-                    <ReadBox value={p?.name || ''} className="min-w-0 flex-1" />
-                    <span className={`${LABEL} ml-2 text-[14.5px]`}>Stock</span>
-                    <ReadBox value={p ? fmt(p.stock) : ''} className="w-[130px] shrink-0 justify-end" />
-                </div>
-
-                {/* Row 2/3 — entry labels + fields */}
-                {/* Fixed small boxes (2-digit fields smallest); Product Code takes what is left. */}
-                <div className="grid shrink-0 grid-cols-[64px_minmax(120px,1fr)_96px_56px_56px_72px_60px_50px_76px_52px_52px_76px_84px_84px_104px] items-end gap-x-1.5 gap-y-0.5 [&>span]:!whitespace-normal [&>span]:leading-[1.1]">
-                    <span />
-                    <span className={LABEL}>Product Code</span>
-                    <span className={LABEL}>Unit</span>
-                    <span className={LABEL}>{unit === 'CARTON' ? 'Qty(C)' : 'Qty(P)'}</span>
-                    <span className={LABEL}>Qty(U)</span>
-                    <span className={LABEL}>Total Units</span>
-                    <span className={LABEL}>{unit === 'CARTON' ? 'Pcs/Ctn' : 'Packing'}</span>
-                    <span className={LABEL}>Bon(U)</span>
-                    <span className={LABEL}>Unit TP</span>
-                    <span className={`${LABEL} text-[13px] !whitespace-normal leading-[1.1]`} title="Special Discount %">Special Disc %</span>
-                    <span className={`${LABEL} text-[13px] !whitespace-normal leading-[1.1]`} title="Shelf Rent % — what the shop charges to keep the product on its shelf">Shelf Rent %</span>
-                    <span className={LABEL}>Retail Rate</span>
-                    <span className={LABEL} title="Special Discount amount">Disc Amt.</span>
-                    <span className={`${LABEL} text-[13px]`} title="Shelf Rent amount">Shelf Rent Amt.</span>
-                    <span className={LABEL}>Sub Total</span>
-
-                    <button type="button" onClick={() => openFindProduct()}
-                        className="h-8 rounded-md border border-slate-400 bg-gradient-to-b from-white to-[#e6e6ee] text-[13px] font-bold text-slate-800 shadow-sm hover:to-[#d9d9e6] active:translate-y-px">
-                        Find
-                    </button>
-                    <input ref={codeRef} value={entry.code} onChange={setE('code')} onKeyDown={onEnter(resolveCode)} className={`${EDIT} w-full`} aria-label="Product code" />
-                    <select ref={unitRef} value={unit} aria-label="Sell by"
-                        onChange={(e) => {
-                            const u = e.target.value as SaleUnit;
-                            setEntry((x) => ({ ...x, unit: u }));
-                            if (u === 'CARTON' && needCtn) setTimeout(() => ctnRef.current?.focus(), 0);
-                        }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); qtyPRef.current?.focus(); } }}
-                        className={`${EDIT} w-full px-1.5`}>
-                        <option value="PIECE">Piece</option>
-                        <option value="CARTON">Carton</option>
-                    </select>
-                    <input ref={qtyPRef} value={entry.qtyP} onChange={setE('qtyP')} onKeyDown={onEnter(() => qtyURef.current?.focus())} inputMode="numeric" className={`${EDIT} w-full`} aria-label={unit === 'CARTON' ? 'Quantity in cartons' : 'Quantity in packs'} />
-                    <input ref={qtyURef} value={entry.qtyU} onChange={setE('qtyU')} onKeyDown={onEnter(() => bonRef.current?.focus())} inputMode="numeric" className={`${EDIT} w-full`} aria-label="Quantity in units" />
-                    <ReadBox value={totalUnits ? fmt(totalUnits) : ''} className="justify-end" />
-                    {unit === 'CARTON' && needCtn ? (
-                        <input ref={ctnRef} value={entry.ctn || ''} onChange={(e) => setEntry((x) => ({ ...x, ctn: e.target.value.replace(/\D/g, '') }))}
-                            onKeyDown={onEnter(() => qtyPRef.current?.focus())} inputMode="numeric" placeholder="pcs"
-                            title="This product has no carton size yet — enter the pieces in one carton (saved to the product)"
-                            className={`${EDIT} w-full !border-amber-400 !bg-[#fff6d6] text-right`} aria-label="Pieces per carton" />
-                    ) : <ReadBox value={p ? perQty : ''} className="justify-end" />}
-                    <input ref={bonRef} value={entry.bonus} onChange={setE('bonus')} onKeyDown={onEnter(() => tpRef.current?.focus())} inputMode="numeric" className={`${EDIT} w-full`} aria-label="Bonus units" />
-                    <input ref={tpRef} value={entry.tp} onChange={setE('tp')} onKeyDown={onEnter(() => discRef.current?.focus())} inputMode="decimal" className={`${EDIT} w-full`} aria-label="Unit trade price" />
-                    <input ref={discRef} value={entry.discPct} onChange={setE('discPct')} onKeyDown={onEnter(() => shelfRef.current?.focus())} inputMode="decimal" className={`${EDIT} w-full`} aria-label="Special discount percent" />
-                    <input ref={shelfRef} value={entry.shelfPct} onChange={setE('shelfPct')} onKeyDown={onEnter(addLine)} inputMode="decimal" className={`${EDIT} w-full`} aria-label="Shelf rate percent" />
-                    <ReadBox value={p ? fmt(num(batch?.retail_price) || num(p.retail_price)) : ''} className="justify-end" />
-                    <ReadBox value={discAmt ? fmt(discAmt) : ''} className="justify-end" />
-                    <ReadBox value={shelfAmt ? fmt(shelfAmt) : ''} className="justify-end" />
-                    <ReadBox value={subTotal ? fmt(subTotal) : ''} className="justify-end" />
-                </div>
-
-                {/* Grid + right panel */}
-                <div className="grid min-h-0 flex-1 grid-cols-[1fr_380px] gap-3">
-                    <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-slate-400 bg-[#b9bccb] shadow-inner">
-                        <div className="min-h-0 flex-1 overflow-auto">
-                            {/* Widths are inline on <col> AND the header cells so the
-                                fixed layout can never collapse Product Name. */}
-                            <table className="w-full table-fixed border-collapse border-b border-slate-500 text-[13px]">
-                                <colgroup>
-                                    {GRID_COLS.map((c) => <col key={c.h} style={c.w ? { width: c.w } : undefined} />)}
-                                </colgroup>
-                                <thead className="sticky top-0 z-10">
-                                    <tr className="bg-gradient-to-b from-white to-[#e9e9f1] text-left text-[13px] font-bold text-slate-800">
-                                        {GRID_COLS.map((c) => (
-                                            <th key={c.h} style={c.w ? { width: c.w } : undefined}
-                                                className={`overflow-hidden whitespace-nowrap border-b border-r border-slate-400 px-1.5 py-1.5 ${c.right ? 'text-right' : ''}${thFit(c.h)}`}>{c.h}</th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {lines.map((l, i) => (
-                                        <tr key={i} onClick={() => setSelected(i)} onDoubleClick={() => editLine(i)}
-                                            className={`cursor-pointer tabular-nums ${selected === i ? 'bg-[#2f5bd3] text-white' : i % 2 ? 'bg-[#f6f7ff]' : 'bg-white'} hover:outline hover:outline-1 hover:outline-[#2f5bd3]`}>
-                                            {[i + 1, l.code, pn(l.name), ymd(l.expiry), lineCartons(l), fmt(l.qty), l.bonus ? fmt(l.bonus) : '', fmt(l.tp), fmt(l.retail),
-                                              fmt(lineGross(l)), l.discPct ? fmt(l.discPct) : '', l.shelfPct ? fmt(l.shelfPct) : '', lineDisc(l) ? fmt(lineDisc(l)) : '', fmt(lineNet(l))].map((v, k) => (
-                                                <td key={k} title={k === 2 ? String(v) : undefined}
-                                                    className={`overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 ${k === 2 ? 'font-semibold tracking-tight' : ''} ${k === 3 ? 'text-[13px] tracking-tight' : ''} ${GRID_COLS[k].right ? 'text-right' : ''}`}>{v}</td>
-                                            ))}
-                                        </tr>
-                                    ))}
-                                    {/* Blank entry row with column dividers, like the legacy grid. */}
-                                    {!lines.length && (
-                                        <tr className="bg-white">
-                                            {GRID_COLS.map((c) => <td key={c.h} className="border-b border-r border-slate-300 px-1.5 py-1">&nbsp;</td>)}
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
+                {/* Customer Information */}
+                <Panel title="Customer Information">
+                    <div className="grid grid-cols-[112px_minmax(0,1.55fr)_104px_minmax(0,1fr)_96px_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                        <span className={ROW_LABEL}>Customer (F2)</span>
+                        <div className="flex min-w-0 items-center gap-1.5">
+                            <button type="button" onClick={() => setShowFindCust(true)}
+                                className="h-8 shrink-0 rounded-md border-2 border-[#5c4a2a] bg-gradient-to-b from-[#fff1d6] to-[#f3d9a8] px-2.5 text-[13px] font-black text-[#3b2a10] shadow-sm hover:from-[#ffe7bd] active:translate-y-px">
+                                Find
+                            </button>
+                            <input ref={custRef} value={custInput} onChange={(e) => { setCustInput(e.target.value); if (customer) setCustomer(null); }}
+                                onKeyDown={onEnter(resolveCustomer)} placeholder="Code" className={`${EDIT} w-[118px] shrink-0`} aria-label="Customer code" />
+                            <ReadBox value={customer ? custName(customer) : ''} className="min-w-0 flex-1 !text-[15px] !font-bold" />
                         </div>
-                        {/* Keyboard shortcuts — a quiet strip in the grid's background. */}
-                        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-400/40 px-3 py-1.5 text-[12px] font-medium text-slate-600/90">
-                            {SHORTCUTS.map(([k, label]) => (
-                                <span key={k} className="flex items-center gap-1.5">
-                                    <kbd className="rounded border border-slate-400/70 bg-white/60 px-1.5 py-px font-sans text-[12px] font-bold text-slate-700 shadow-[0_1px_0_rgba(0,0,0,0.15)]">{k}</kbd>
-                                    {label}
-                                </span>
-                            ))}
+                        <span className={ROW_LABEL}>Invoice #</span>
+                        <div className="flex h-8 items-center justify-center rounded-md border border-emerald-400 bg-[#c8fbc8] font-mono text-[17px] font-black tracking-wide text-[#1f2bd6]">
+                            {invoiceNo}
                         </div>
+                        <label className={`${ROW_LABEL} flex cursor-pointer items-center gap-1.5`}>
+                            <input type="checkbox" checked={backDate} onChange={(e) => { setBackDate(e.target.checked); if (!e.target.checked) setSaleDate(today()); }}
+                                className="h-4 w-4 accent-[#3b3f8f]" />
+                            Sale Date
+                        </label>
+                        <input type="date" value={saleDate} disabled={!backDate} max={today()} onChange={(e) => e.target.value && setSaleDate(e.target.value)}
+                            className={`${FIELD} w-full ${backDate ? 'border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:ring-2 focus:ring-emerald-200' : 'border-slate-300 bg-[#ececf3] text-slate-600'}`}
+                            aria-label="Sale date" />
+
+                        <span className={ROW_LABEL}>Area / Address</span>
+                        <ReadBox value={customer ? [customer.area_name, customer.address].filter(Boolean).join('  ·  ') : ''} className="min-w-0" />
+                        <span className={ROW_LABEL}>Prev. Balance</span>
+                        <ReadBox value={customer ? fmt(prevBal) : ''} className={`justify-end !font-bold ${prevBal > 0 ? '!text-red-700' : ''}`} />
+                        <span className={ROW_LABEL}>Saleman</span>
+                        <select value={salesman} onChange={(e) => setSalesman(e.target.value)} aria-label="Saleman"
+                            className={`${FIELD} w-full border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200`}>
+                            <option value="">Select any one</option>
+                            {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        </select>
+
+                        <span className={ROW_LABEL}>Seller</span>
+                        <input value={sellerName} onChange={(e) => setSellerName(e.target.value)} maxLength={150} placeholder="Who sold"
+                            className={`${EDIT} w-full`} aria-label="Seller" />
+                        <span className={ROW_LABEL}>Buyer</span>
+                        <input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={150} placeholder="Who bought"
+                            className={`${EDIT} w-full`} aria-label="Buyer" />
+                        <span className={ROW_LABEL} title="The boy who takes the goods to the shop — shows in Delivery Report">Delivery Boy</span>
+                        <select value={deliveryBoy} onChange={(e) => setDeliveryBoy(e.target.value)} aria-label="Delivery boy"
+                            className={`${FIELD} w-full border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200`}>
+                            <option value="">None</option>
+                            {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        </select>
                     </div>
+                </Panel>
 
-                    {/* Right panel — compact so it always fits without scrolling */}
-                    <div className="flex min-h-0 flex-col gap-1.5 overflow-hidden">
-                        <div className="grid grid-cols-[104px_1fr] items-center gap-x-2 gap-y-1.5">
-                            <span className={LABEL}>Net Amount</span>
-                            <ReadBox value={entryNet ? fmt(entryNet) : ''} className="justify-end" />
-                            <span className={LABEL}>Expiry Date</span>
+                {/* Product Info | Invoice Totals */}
+                <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_440px] gap-2">
+                    <Panel title="Product Info" right={<>
+                        {prRow && p && (
+                            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12.5px] font-bold normal-case">
+                                <span className="rounded bg-[#c9d3ff] px-1.5 py-px text-[#1b2a7a]">Pur. Rate {fmt(purRate)}</span>
+                                {totalUnits > 0 && <span className={`rounded bg-[#c9d3ff] px-1.5 py-px ${entryProfit < 0 ? 'text-rose-700' : 'text-[#1b2a7a]'}`}>Profit {fmt(entryProfit)}{purRate ? ` · ${fmt(entryProfitPct)}%` : ''}</span>}
+                            </span>
+                        )}
+                        <button type="button" onClick={() => toggleRow('prRow')} aria-pressed={!prRow}
+                            title={prRow ? 'Hide Product Pur. Rate / Profit' : 'Show Product Pur. Rate / Profit'}
+                            className={`${HEAD_BTN} ${prRow ? 'bg-[#ffd0a3]' : 'bg-white/70 opacity-70'}`}>Product PR</button>
+                    </>}>
+                        <div className="grid grid-cols-[84px_minmax(0,0.9fr)_100px_minmax(0,1.3fr)_88px_minmax(0,0.9fr)_104px_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                            <span className={ROW_LABEL}>Product (F3)</span>
+                            <div className="col-span-5 flex min-w-0 items-center gap-1.5">
+                                <button type="button" onClick={() => openFindProduct()}
+                                    className="h-8 shrink-0 rounded-md border border-slate-500 bg-gradient-to-b from-white to-[#e6e6ee] px-3 text-[13px] font-bold text-slate-900 shadow-sm hover:to-[#d9d9e6] active:translate-y-px">
+                                    Find
+                                </button>
+                                <input ref={codeRef} value={entry.code} onChange={setE('code')} onKeyDown={onEnter(resolveCode)} placeholder="PID / bar code"
+                                    className={`${EDIT} w-[150px] shrink-0`} aria-label="Product code" />
+                                <ReadBox value={p?.name || ''} className="min-w-0 flex-1 !text-[15px] !font-bold" />
+                            </div>
+                            <span className={ROW_LABEL}>Company</span>
+                            <ReadBox value={p?.company || ''} className="min-w-0" />
+
+                            <span className={ROW_LABEL}>Unit</span>
+                            <select ref={unitRef} value={unit} aria-label="Sell by"
+                                onChange={(e) => {
+                                    const u = e.target.value as SaleUnit;
+                                    setEntry((x) => ({ ...x, unit: u }));
+                                    if (u === 'CARTON' && needCtn) setTimeout(() => ctnRef.current?.focus(), 0);
+                                }}
+                                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); qtyPRef.current?.focus(); } }}
+                                className={`${EDIT} w-full px-1.5`}>
+                                <option value="PIECE">Piece</option>
+                                <option value="CARTON">Carton</option>
+                            </select>
+                            <span className={ROW_LABEL}>Unit TP</span>
+                            <input ref={tpRef} value={entry.tp} onChange={setE('tp')} onKeyDown={onEnter(() => discRef.current?.focus())} inputMode="decimal" className={`${EDIT} w-full text-right`} aria-label="Unit trade price" />
+                            <span className={ROW_LABEL}>Total Units</span>
+                            <ReadBox value={totalUnits ? fmt(totalUnits) : ''} className="justify-end" />
+                            <span className={ROW_LABEL} title="Special Discount amount">Disc Amt.</span>
+                            <ReadBox value={discAmt ? fmt(discAmt) : ''} className="justify-end" />
+
+                            <span className={ROW_LABEL}>{unit === 'CARTON' ? 'Qty (Ctn)' : 'Qty (P)'}</span>
+                            <input ref={qtyPRef} value={entry.qtyP} onChange={setE('qtyP')} onKeyDown={onEnter(() => qtyURef.current?.focus())} inputMode="numeric" className={`${EDIT} w-full text-right`} aria-label={unit === 'CARTON' ? 'Quantity in cartons' : 'Quantity in packs'} />
+                            <span className={ROW_LABEL} title="Special Discount %">Special Disc %</span>
+                            <input ref={discRef} value={entry.discPct} onChange={setE('discPct')} onKeyDown={onEnter(() => shelfRef.current?.focus())} inputMode="decimal" className={`${EDIT} w-full text-right`} aria-label="Special discount percent" />
+                            <span className={ROW_LABEL}>{unit === 'CARTON' ? 'Pcs / Ctn' : 'Packing'}</span>
+                            {unit === 'CARTON' && needCtn ? (
+                                <input ref={ctnRef} value={entry.ctn || ''} onChange={(e) => setEntry((x) => ({ ...x, ctn: e.target.value.replace(/\D/g, '') }))}
+                                    onKeyDown={onEnter(() => qtyPRef.current?.focus())} inputMode="numeric" placeholder="pcs"
+                                    title="This product has no carton size yet — enter the pieces in one carton (saved to the product)"
+                                    className={`${EDIT} w-full !border-amber-400 !bg-[#fff6d6] text-right`} aria-label="Pieces per carton" />
+                            ) : <ReadBox value={p ? perQty : ''} className="justify-end !border-orange-300 !bg-[#ffe0b8]" />}
+                            <span className={ROW_LABEL} title="Shelf Rent amount">Shelf Rent Amt.</span>
+                            <ReadBox value={shelfAmt ? fmt(shelfAmt) : ''} className="justify-end" />
+
+                            <span className={ROW_LABEL}>Qty (U)</span>
+                            <input ref={qtyURef} value={entry.qtyU} onChange={setE('qtyU')} onKeyDown={onEnter(() => bonRef.current?.focus())} inputMode="numeric" className={`${EDIT} w-full text-right`} aria-label="Quantity in units" />
+                            <span className={ROW_LABEL} title="Shelf Rent % — what the shop charges to keep the product on its shelf">Shelf Rent %</span>
+                            <input ref={shelfRef} value={entry.shelfPct} onChange={setE('shelfPct')} onKeyDown={onEnter(addLine)} inputMode="decimal" className={`${EDIT} w-full text-right`} aria-label="Shelf rate percent" />
+                            <span className={ROW_LABEL}>Retail Rate</span>
+                            <ReadBox value={p ? fmt(num(batch?.retail_price) || num(p.retail_price)) : ''} className="justify-end !border-orange-300 !bg-[#ffe0b8]" />
+                            <span className={ROW_LABEL}>Sub Total</span>
+                            <ReadBox value={subTotal ? fmt(subTotal) : ''} className="justify-end" />
+
+                            <span className={ROW_LABEL}>Bon (U)</span>
+                            <input ref={bonRef} value={entry.bonus} onChange={setE('bonus')} onKeyDown={onEnter(() => tpRef.current?.focus())} inputMode="numeric" className={`${EDIT} w-full text-right`} aria-label="Bonus units" />
+                            <span className={ROW_LABEL}>Expiry Date</span>
                             <select value={entry.batchId} disabled={!p || !p.batches.length}
                                 onChange={(e) => p && applyBatch(p, e.target.value, { qtyP: entry.qtyP, qtyU: entry.qtyU, bonus: entry.bonus, discPct: entry.discPct })}
-                                className={`${FIELD} w-full border-cyan-300 bg-[#d5fbff] text-slate-900 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-200 disabled:opacity-70`}
+                                className={`${FIELD} w-full border-cyan-300 bg-[#d5fbff] !px-1.5 !text-[13.5px] text-slate-900 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-200 disabled:opacity-70`}
                                 aria-label="Batch expiry date">
                                 {!p && <option value="" />}
                                 {p && !p.batches.length && <option value="">No stock batch</option>}
@@ -2581,155 +2603,126 @@ export default function TradeSaleInvoice({ mode = 'invoice', counter = false }: 
                                     <option key={b.id} value={b.id}>{ymd(b.expiry_date)}  —  {b.quantity - usedInBatch(b.id)} left</option>
                                 ))}
                             </select>
-                            <span className={LABEL}>Company</span>
-                            <ReadBox value={p?.company || ''} />
-                            <span className={LABEL}>Invoice No.</span>
-                            <div className="flex h-9 items-center justify-center rounded-md border border-emerald-400 bg-[#c8fbc8] font-mono text-[18px] font-black tracking-wide text-[#1f2bd6]">
-                                {invoiceNo}
-                            </div>
+                            <span className={ROW_LABEL}>Stock</span>
+                            <ReadBox value={p ? fmt(p.stock) : ''} className="justify-end !border-emerald-400 !bg-[#bdf0b4] !font-bold" />
+                            <span className={`${ROW_LABEL} !text-[#9b1c1c]`}>Net Amount</span>
+                            <ReadBox value={entryNet ? fmt(entryNet) : ''} className="justify-end !border-rose-300 !bg-[#ffc9c2] !font-black" />
                         </div>
+                    </Panel>
 
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-                            <button type="button" onClick={addLine} className={`${PANEL_BTN} border-amber-300 from-[#fffbd1] to-[#fff09a] text-slate-600 hover:to-[#ffe86a]`}>
-                                <span className="underline">A</span>dd
-                            </button>
-                            <button type="button" onClick={removeLine} className={`${PANEL_BTN} border-amber-200 from-[#fffde8] to-[#f6f0c4] text-slate-500 hover:to-[#efe6ad]`}>
-                                <span className="underline">R</span>emove
-                            </button>
-                            <button type="button" onClick={() => toggleRow('prRow')} aria-pressed={!prRow}
-                                title={prRow ? 'Hide Product Pur. Rate / Profit' : 'Show Product Pur. Rate / Profit'}
-                                className={`${PANEL_BTN} border-orange-300 from-[#ffe8d1] to-[#ffd0a3] text-slate-800 hover:to-[#ffc287] ${prRow ? '' : 'translate-y-px opacity-70 shadow-inner'}`}>
-                                Product&nbsp;&nbsp;PR
-                            </button>
-                            <button type="button" onClick={() => toggleRow('pvRow')} aria-pressed={!pvRow}
-                                title={pvRow ? 'Hide Invoice Pur.Value / Profit' : 'Show Invoice Pur.Value / Profit'}
-                                className={`${PANEL_BTN} border-slate-300 from-white to-[#e8e8ee] text-slate-800 hover:to-[#dadae4] ${pvRow ? '' : 'translate-y-px opacity-70 shadow-inner'}`}>
-                                Invoice PV
-                            </button>
-                        </div>
-
-                        {prRow && (
-                            <div className="grid grid-cols-[1.5fr_1fr_1fr] items-end gap-x-1.5 gap-y-0.5">
-                                <span className={LABEL}>Product Pur. Rate</span>
-                                <span className={LABEL}>Profit</span>
-                                <span className={LABEL}>Profit %</span>
-                                <ReadBox value={p ? fmt(purRate) : ''} className="justify-end !border-orange-200 !bg-[#ffe3c7]" />
-                                <ReadBox value={totalUnits ? fmt(entryProfit) : ''} className={`justify-end !border-orange-200 !bg-[#ffe3c7] ${entryProfit < 0 ? '!text-rose-600' : ''}`} />
-                                <ReadBox value={totalUnits && purRate ? `${fmt(entryProfitPct)}%` : ''} className="justify-end !border-orange-200 !bg-[#ffe3c7]" />
-                            </div>
-                        )}
+                    <Panel title="Invoice Totals" right={<>
                         {pvRow && (
-                            <div className="grid grid-cols-[1.5fr_1fr_1fr] items-end gap-x-1.5 gap-y-0.5">
-                                <span className={LABEL}>Invoice Pur.Value</span>
-                                <span className={LABEL}>Profit</span>
-                                <span className={LABEL}>Profit %</span>
-                                <ReadBox value={fmt(invPurValue)} className="justify-center !bg-white" />
-                                <ReadBox value={fmt(invProfit)} className={`justify-center !bg-white ${invProfit < 0 ? '!text-rose-600' : ''}`} />
-                                <ReadBox value={invPurValue ? `${fmt(invProfitPct)}%` : ''} className="justify-center !bg-white" />
-                            </div>
+                            <span className={`min-w-0 truncate whitespace-nowrap rounded bg-[#c9d3ff] px-1.5 py-px text-[12.5px] font-bold normal-case ${invProfit < 0 ? 'text-rose-700' : 'text-[#1b2a7a]'}`}
+                                title={`Invoice purchase value ${fmt(invPurValue)} · profit ${fmt(invProfit)}`}>
+                                PV {fmt(invPurValue)} · Profit {fmt(invProfit)}{invPurValue ? ` · ${fmt(invProfitPct)}%` : ''}
+                            </span>
                         )}
-
-                        <div className="rounded-md bg-black px-3 py-1.5 font-mono text-[13.5px] font-bold text-white">Total Products = {fmt(totalPieces)}{totalBonus ? ` (+${fmt(totalBonus)} bonus)` : ''}</div>
-                    </div>
-                </div>
-
-                {/* Totals */}
-                <div className="grid shrink-0 grid-cols-[1fr_0.9fr_0.9fr_1fr_1fr_1.4fr] gap-3">
-                    <Led label="Amount Billed" value={fmt(amountBilled)} />
-                    <Led label="Special Disc" value={fmt(totalSpecial)} />
-                    <Led label="Shelf Rent" value={fmt(totalShelf)} />
-                    <Led label="Net Amount" value={fmt(netAmount)} />
-                    <Led label="Prev. Bal" value={customer ? fmt(prevBal) : ''} />
-                    <Led label="Net Balance" value={fmt(netBalance)} tone="yellow" />
-                </div>
-
-                {/* Bottom bar — Paid Cash / Saleman / Sale Date / actions */}
-                <div className="grid shrink-0 grid-cols-[0.85fr_0.85fr_1.6fr_1.15fr_1fr] items-end gap-x-3 gap-y-2">
-                    <label className="flex flex-col gap-0.5">
-                        <span className={`${LABEL} text-[15px]`}>Paid Cash</span>
-                        <input value={paidCash} onChange={(e) => setPaidCash(e.target.value)} inputMode="decimal" placeholder="0"
-                            className={`${EDIT} w-full text-right text-[15px]`} aria-label="Paid cash" />
-                    </label>
-                    <label className="flex min-w-0 flex-col gap-0.5" title="Paid by card — the customer is credited the full amount; the card tax is kept in the Credit Card Report">
-                        <span className={`${LABEL} text-[15px]`}>Paid by Card</span>
-                        <input value={paidCard} onChange={(e) => setPaidCard(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="0"
-                            className={`${EDIT} w-full text-right text-[15px]`} aria-label="Paid by card" />
-                    </label>
-                    {([['Receiver Card', recvCard, setRecvCard, 'saleman']] as const).map(([label, val, setVal, own]) => (
-                        <label key={label} className="flex min-w-0 flex-col gap-0.5">
-                            <span className={`${LABEL} text-[15px]`}>{label}</span>
-                            <select value={val} title={cardList.find((c) => String(c.id) === val)?.label || ''}
-                                onChange={(e) => { if (e.target.value === 'add') { openPopup('/admin/trade/credit-card'); return; } setVal(e.target.value); }}
-                                className={`${FIELD} w-full border-emerald-300 bg-[#e3fbe3] !px-1.5 !text-[13px] text-slate-900 ${num(paidCard) > 0 ? '' : 'opacity-70'}`} aria-label={label}>
+                        <button type="button" onClick={() => toggleRow('pvRow')} aria-pressed={!pvRow}
+                            title={pvRow ? 'Hide Invoice Pur.Value / Profit' : 'Show Invoice Pur.Value / Profit'}
+                            className={`${HEAD_BTN} ${pvRow ? 'bg-[#c9d3ff]' : 'bg-white/70 opacity-70'}`}>Invoice PV</button>
+                    </>}>
+                        <div className="grid grid-cols-[102px_minmax(0,1fr)_102px_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+                            <span className={ROW_LABEL}>Amount Billed</span>
+                            <ReadBox value={fmt(amountBilled)} className="justify-end !font-bold" />
+                            <span className={ROW_LABEL}>Special Disc</span>
+                            <ReadBox value={fmt(totalSpecial)} className="justify-end !font-bold" />
+                            <span className={ROW_LABEL}>Shelf Rent</span>
+                            <ReadBox value={fmt(totalShelf)} className="justify-end !font-bold" />
+                            <span className={`${ROW_LABEL} !text-[#9b1c1c]`}>Net Amount</span>
+                            <ReadBox value={fmt(netAmount)} className="justify-end !border-rose-300 !bg-[#ffc9c2] !text-[16px] !font-black" />
+                            <span className={ROW_LABEL}>Prev. Bal</span>
+                            <ReadBox value={customer ? fmt(prevBal) : ''} className="justify-end !font-bold" />
+                            <span className={ROW_LABEL}>Net Balance</span>
+                            <ReadBox value={fmt(netBalance)} className="justify-end !border-amber-400 !bg-[#fff1a8] !text-[16px] !font-black" />
+                            <span className={ROW_LABEL}>Paid Cash</span>
+                            <input value={paidCash} onChange={(e) => setPaidCash(e.target.value)} inputMode="decimal" placeholder="0"
+                                className={`${EDIT} w-full text-right`} aria-label="Paid cash" />
+                            <span className={ROW_LABEL} title="Paid by card — the customer is credited the full amount; the card tax is kept in the Credit Card Report">Paid by Card</span>
+                            <input value={paidCard} onChange={(e) => setPaidCard(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="0"
+                                className={`${EDIT} w-full text-right`} aria-label="Paid by card" />
+                            <span className={ROW_LABEL}>Receiver Card</span>
+                            <select value={recvCard} title={cardList.find((c) => String(c.id) === recvCard)?.label || ''}
+                                onChange={(e) => { if (e.target.value === 'add') { openPopup('/admin/trade/credit-card'); return; } setRecvCard(e.target.value); }}
+                                className={`${FIELD} col-span-3 w-full border-emerald-300 bg-[#e3fbe3] !px-1.5 !text-[13px] text-slate-900 ${num(paidCard) > 0 ? '' : 'opacity-70'}`} aria-label="Receiver Card">
                                 <option value="">Select any one</option>
                                 {/* The money is received on a saleman's card or one of the company's own cards. */}
-                                {([[own, 'Saleman cards'], ['company', 'Company cards']] as const).map(([kind, group]) => cardList.some((c) => c.holder_type === kind) && (
+                                {([['saleman', 'Saleman cards'], ['company', 'Company cards']] as const).map(([kind, group]) => cardList.some((c) => c.holder_type === kind) && (
                                     <optgroup key={kind} label={group}>
                                         {cardList.filter((c) => c.holder_type === kind).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                                     </optgroup>
                                 ))}
                                 <option value="add">+ Add Credit Card…</option>
                             </select>
-                        </label>
-                    ))}
-                    <label className="flex flex-col gap-0.5">
-                        <span className={`${LABEL} text-[15px]`}>Saleman</span>
-                        <select value={salesman} onChange={(e) => setSalesman(e.target.value)}
-                            className={`${FIELD} w-full border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200`}>
-                            <option value="">Select any one</option>
-                            {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                        </select>
-                    </label>
-                    <div className="flex flex-col gap-0.5">
-                        <label className={`${LABEL} flex cursor-pointer items-center gap-1.5 text-[15px]`}>
-                            <input type="checkbox" checked={backDate} onChange={(e) => { setBackDate(e.target.checked); if (!e.target.checked) setSaleDate(today()); }}
-                                className="h-4 w-4 accent-[#3b3f8f]" />
-                            Sale Date
-                        </label>
-                        <input type="date" value={saleDate} disabled={!backDate} max={today()} onChange={(e) => e.target.value && setSaleDate(e.target.value)}
-                            className={`${FIELD} w-full ${backDate ? 'border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:ring-2 focus:ring-emerald-200' : 'border-slate-300 bg-[#ececf3] text-slate-500'}`}
-                            aria-label="Sale date" />
+                        </div>
+                    </Panel>
+                </div>
+
+                {/* Action buttons */}
+                <div className="flex shrink-0 items-center gap-1.5 rounded-md border-2 border-[#8c2a2a] bg-[#f4e9e9] p-1">
+                    <button type="button" onClick={addLine} className={BAR_BTN}><Plus size={17} className="text-emerald-700" /> <span><span className="underline">A</span>dd Item</span></button>
+                    <button type="button" onClick={() => selected >= 0 && editLine(selected)} disabled={selected < 0} className={BAR_BTN} title="Or double-click a line"><Pencil size={15} className="text-[#1f5bbf]" /> Edit Selected</button>
+                    <button type="button" onClick={removeLine} className={BAR_BTN}><Trash2 size={15} className="text-red-700" /> <span><span className="underline">R</span>emove Selected</span></button>
+                    <span className={`mx-1 min-w-0 flex-1 truncate text-center text-[13px] font-bold ${billCompanies.length > 1 ? 'text-amber-800' : 'text-slate-700'}`} title={billCompanies.join(', ')}>
+                        {lines.length ? `Total Products = ${fmt(totalPieces)}${totalBonus ? ` (+${fmt(totalBonus)} bonus)` : ''}` : ''}
+                        {billCompanies.length > 1 ? `  ·  One bill — ${billCompanies.length} companies` : billCompanies.length ? `  ·  ${billCompanies[0]}` : ''}
+                    </span>
+                    <button type="button" onClick={newInvoice} className={BAR_BTN}><RotateCcw size={15} className="text-slate-700" /> <span><span className="underline">N</span>ew Invoice</span></button>
+                    <button type="button" onClick={() => saveInvoice(false)} disabled={saving || saveMissing.length > 0} title={saveHint} className={`${BAR_BTN} !border-emerald-700 !from-[#e4fbe4] !to-[#b9efb9]`}>
+                        {saving ? <Loader2 size={15} className="animate-spin" /> : <><Save size={15} className="text-emerald-800" /> <span><span className="underline">S</span>ave</span></>}
+                    </button>
+                    {/* Print: the invoice (saves it first, Ctrl+P); every print is A5 portrait. */}
+                    <PrintChoiceButton className={BAR_BTN} choices={[
+                        { label: 'Invoice — with prices', onClick: () => saveInvoice(true), disabled: saving || saveMissing.length > 0, hint: saveHint || 'Save and print the invoice (Ctrl+P)' },
+                        { label: 'Invoice — without prices', onClick: () => saveInvoice(true, false), disabled: saving || saveMissing.length > 0, hint: saveHint || 'Save and print products and quantities only' },
+                    ]} />
+                    <button type="button" onClick={closeWindow} className={BAR_BTN}><X size={15} className="text-red-700" /> <span><span className="underline">C</span>lose</span></button>
+                </div>
+
+                {/* Product lines */}
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-slate-500 bg-[#c4c8d6] shadow-inner">
+                    <div className="min-h-0 flex-1 overflow-auto">
+                        {/* Widths are inline on <col> AND the header cells so the
+                            fixed layout can never collapse Product Name. */}
+                        <table className="w-full table-fixed border-collapse border-b border-slate-500 text-[13.5px]">
+                            <colgroup>
+                                {GRID_COLS.map((c) => <col key={c.h} style={c.w ? { width: c.w } : undefined} />)}
+                            </colgroup>
+                            <thead className="sticky top-0 z-10">
+                                <tr className="bg-gradient-to-b from-[#e8f0ff] to-[#c9d9f5] text-left text-[13px] font-bold text-[#0f2a5c]">
+                                    {GRID_COLS.map((c) => (
+                                        <th key={c.h} style={c.w ? { width: c.w } : undefined}
+                                            className={`overflow-hidden whitespace-nowrap border-b border-r border-slate-400 px-1.5 py-1.5 ${c.right ? 'text-right' : ''}${thFit(c.h)}`}>{c.h}</th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {lines.map((l, i) => (
+                                    <tr key={i} onClick={() => setSelected(i)} onDoubleClick={() => editLine(i)}
+                                        className={`cursor-pointer tabular-nums ${selected === i ? 'bg-[#2f5bd3] text-white' : i % 2 ? 'bg-[#f6f7ff]' : 'bg-white'} hover:outline hover:outline-1 hover:outline-[#2f5bd3]`}>
+                                        {[i + 1, l.code, pn(l.name), ymd(l.expiry), lineCartons(l), fmt(l.qty), l.bonus ? fmt(l.bonus) : '', fmt(l.tp), fmt(l.retail),
+                                          fmt(lineGross(l)), l.discPct ? fmt(l.discPct) : '', l.shelfPct ? fmt(l.shelfPct) : '', lineDisc(l) ? fmt(lineDisc(l)) : '', fmt(lineNet(l))].map((v, k) => (
+                                            <td key={k} title={k === 2 ? String(v) : undefined}
+                                                className={`overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 ${k === 2 ? 'font-bold tracking-tight' : ''} ${k === 3 ? 'text-[13px] tracking-tight' : ''} ${GRID_COLS[k].right ? 'text-right' : ''}`}>{v}</td>
+                                        ))}
+                                    </tr>
+                                ))}
+                                {/* Blank entry row with column dividers, like the legacy grid. */}
+                                {!lines.length && (
+                                    <tr className="bg-white">
+                                        {GRID_COLS.map((c) => <td key={c.h} className="border-b border-r border-slate-300 px-1.5 py-1">&nbsp;</td>)}
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
                     </div>
-                    {/* Seller / Buyer (free names), and how many invoices the bill is saved as. */}
-                    <label className="col-span-2 flex min-w-0 flex-col gap-0.5">
-                        <span className={`${LABEL} text-[15px]`}>Seller</span>
-                        <input value={sellerName} onChange={(e) => setSellerName(e.target.value)} maxLength={150} placeholder="Who sold"
-                            className={`${EDIT} w-full text-[15px]`} aria-label="Seller" />
-                    </label>
-                    <label className="flex min-w-0 flex-col gap-0.5">
-                        <span className={`${LABEL} text-[15px]`}>Buyer</span>
-                        <input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={150} placeholder="Who bought"
-                            className={`${EDIT} w-full text-[15px]`} aria-label="Buyer" />
-                    </label>
-                    <label className="flex min-w-0 flex-col gap-0.5" title="The boy who takes the goods to the shop — shows in Delivery Report">
-                        <span className={`${LABEL} text-[15px]`}>Delivery Boy</span>
-                        <select value={deliveryBoy} onChange={(e) => setDeliveryBoy(e.target.value)} aria-label="Delivery boy"
-                            className={`${FIELD} w-full border-emerald-300 bg-[#e3fbe3] text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200`}>
-                            <option value="">None</option>
-                            {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                        </select>
-                    </label>
-                    <div className={`flex min-h-9 items-center rounded-md px-2 text-[12.5px] font-semibold leading-tight ${billCompanies.length > 1 ? 'bg-amber-100 text-amber-900' : 'text-slate-500'}`}
-                        title={billCompanies.join(', ')}>
-                        {billCompanies.length > 1 ? `One bill — ${billCompanies.length} companies, separate in reports` : billCompanies.length ? `Company: ${billCompanies[0]}` : ''}
-                    </div>
-                    {/* The buttons on their own row, so the payment boxes above have room. */}
-                    <div className="col-span-5 flex justify-end gap-2">
-                        <button type="button" onClick={openQuotes} className={`${ACTION_BTN} mr-auto`} title="Bill an open quotation">From Quot.</button>
-                        <button type="button" onClick={saveQuotation} disabled={!lines.length} className={ACTION_BTN} title="Save the lines as a quotation (no stock taken) and print it">Save as Quot.</button>
-                        <button type="button" onClick={newInvoice} className={ACTION_BTN}><span className="underline">N</span>ew Invoice</button>
-                        <button type="button" onClick={() => saveInvoice(false)} disabled={saving || saveMissing.length > 0} title={saveHint} className={ACTION_BTN}>
-                            {saving ? <Loader2 size={14} className="animate-spin" /> : <><span className="underline">S</span>ave</>}
-                        </button>
-                        {/* Save & Print straight from the window (no preview step); every print is A5 portrait. */}
-                        <span className="flex h-9 items-center px-1 text-[13px] font-semibold text-slate-600" title="Every print is A5 portrait, 148 × 210 mm">A5 portrait</span>
-                        {/* Print: the invoice (saves it first, Ctrl+P) or the window as shown. */}
-                        <PrintChoiceButton className={ACTION_BTN} choices={[
-                            { label: 'Invoice — with prices', onClick: () => saveInvoice(true), disabled: saving || saveMissing.length > 0, hint: saveHint || 'Save and print the invoice (Ctrl+P)' },
-                            { label: 'Invoice — without prices', onClick: () => saveInvoice(true, false), disabled: saving || saveMissing.length > 0, hint: saveHint || 'Save and print products and quantities only' },
-                        ]} />
-                        <button type="button" onClick={() => openSaleRecords()} className={ACTION_BTN}><span className="underline">V</span>iew</button>
-                        <button type="button" onClick={closeWindow} className={ACTION_BTN}><span className="underline">C</span>lose</button>
+                    {/* Keyboard shortcuts — a quiet strip in the grid's background. */}
+                    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-400/40 px-3 py-1 text-[12px] font-medium text-slate-700">
+                        {SHORTCUTS.map(([k, label]) => (
+                            <span key={k} className="flex items-center gap-1.5">
+                                <kbd className="rounded border border-slate-400/70 bg-white/70 px-1.5 py-px font-sans text-[12px] font-bold text-slate-800 shadow-[0_1px_0_rgba(0,0,0,0.15)]">{k}</kbd>
+                                {label}
+                            </span>
+                        ))}
                     </div>
                 </div>
             </div>
