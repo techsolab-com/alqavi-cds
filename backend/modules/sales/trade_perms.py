@@ -55,7 +55,7 @@ CATALOG = [
     ]},
     {'id': 'money', 'rows': [
         ('receipt_voucher', 'Receipt Voucher', [S, V], ['/admin/trade/receipt-voucher']),
-        ('card_voucher', 'Credit Card Voucher', [S, V], ['/admin/trade/card-voucher', '/admin/trade/card-due']),
+        ('card_voucher', 'Credit Card Voucher', [S, V, U, D], ['/admin/trade/card-voucher', '/admin/trade/card-due']),
         ('online_orders', 'Online Orders (shop)', [S, V], ['/admin/trade/online-orders']),
         ('bookers', 'Bookers / Booked Orders', [S, V], ['/admin/trade/bookers']),
         ('business', 'Business Position (credit, stock, profit)', [V, P], ['/admin/trade/business']),
@@ -207,6 +207,9 @@ RULES += [('POST', r'^sales/trade-booked-orders/\d+/finalize/$', None, 'sale', S
           ('POST', r'^sales/trade-booke(rs|d-orders)/', None, 'bookers', S),
           ('PATCH', r'^sales/trade-booked-orders/', None, 'bookers', S)]
 RULES += [('POST', r'^sales/trade-cards/voucher/$', None, 'card_voucher', S),
+          ('GET', r'^sales/trade-cards/voucher/[0-9]+/$', None, 'card_voucher', V),
+          ('PUT', r'^sales/trade-cards/voucher/[0-9]+/$', None, 'card_voucher', U),
+          ('DELETE', r'^sales/trade-cards/voucher/[0-9]+/$', None, 'card_voucher', D),
           ('GET', r'^sales/vouchers/$', _vtype('card_payment'), 'card_voucher', V)]
 RULES += [('GET', r'^sales/trade-cards/payments/$', _vtype('card'), 'card_voucher', V),
           ('POST', r'^sales/trade-cards/payments/$', _vtype('card'), 'card_voucher', S)]

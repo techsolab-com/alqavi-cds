@@ -474,6 +474,6 @@ class VoucherViewSet(viewsets.ViewSet):
                 'chq_no': v.chq_no, 'chq_date': v.chq_date, 'bank': v.bank,
                 'chq_status': v.chq_status, 'chq_received': v.chq_received, 'chq_cash_date': v.chq_cash_date,
                 'staff': v.staff.name if v.staff_id else '', 'debit': ln.debit, 'credit': ln.credit,
-                'company': v.company.name if v.company_id else '',
+                'company': v.company.name if v.company_id else '', 'legacy': v.legacy,
             })
         return Response(rows)

@@ -12,7 +12,9 @@
  * Card Report with its card tax (the customer's own card's %, else the Tax % here)
  * — kept there only, the customer is credited the full amount.
  * View: "View Credit Card Voucher Detail" — voucher no / date range, every line
- * with Total Debit / Total Credits.
+ * with Total Debit / Total Credits. Click a voucher there to Edit it (the same
+ * number, posted again with the corrections) or Delete it (the invoices it settled
+ * are owed again). Each needs its own right in User Permissions.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -27,8 +29,11 @@ import {
 import { FindAccountWindow, type Acc } from '@/components/trade/TradeReceiptVoucher';
 import type { Card } from '@/components/trade/TradeCreditCard';
 import { useCompanies } from '@/components/trade/useCompanies';
+import { loadMyPerms, type MyPerms } from '@/lib/tradePerms';
 
-type Line = { account: Acc; amount: number; note: string };
+// was: the amount saved before (editing); pct: the tax % its own card was paid at.
+type Line = { account: Acc; amount: number; note: string; pct?: number; invoice?: string };
+type Editing = { id: number; no: string; was: Record<string, number>; asId: string; total: number };
 
 const num = (v: any) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const fmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -57,6 +62,11 @@ export default function TradeCardVoucher() {
         api.get('v1/sales/orders/staff_list/').then(({ data }) => setStaff((data || []).filter((x: any) => x.status === 'active')
             .map((x: any) => ({ id: String(x.id), name: x.name })))).catch(() => setStaff([]));
     }, []);
+
+    const [perms, setPerms] = useState<MyPerms | null>(null);
+    useEffect(() => { loadMyPerms().then(setPerms); }, []);
+    const may = (act: string) => !!perms && (!perms.restricted || perms.perms.includes(`card_voucher.${act}`));
+    const [editing, setEditing] = useState<Editing | null>(null);   // a saved voucher being corrected
 
     // Voucher
     const [voucherNo, setVoucherNo] = useState('…');
@@ -113,9 +123,9 @@ export default function TradeCardVoucher() {
 
     // The card tax: the customer's own card's %, else the Tax % entered here.
     const ownCard = (a: Acc) => cards.find((c) => c.holder_type === 'customer' && c.customer_acc === a.id) || null;
-    const taxPct = (a: Acc) => num(ownCard(a)?.tax_pct ?? taxIn);
+    const linePct = (l: Line) => l.pct ?? num(ownCard(l.account)?.tax_pct ?? taxIn);
     const total = lines.reduce((s, l) => s + l.amount, 0);
-    const tax = lines.reduce((s, l) => s + Math.round(l.amount * taxPct(l.account)) / 100, 0);
+    const tax = lines.reduce((s, l) => s + Math.round(l.amount * linePct(l)) / 100, 0);
 
     const addLine = () => {
         if (!fromAcc) { toast.error('Find the Receipt From account first.'); fromCodeRef.current?.focus(); return; }
@@ -127,6 +137,12 @@ export default function TradeCardVoucher() {
         setFromAcc(null); setFromCode(''); setFromBal(null); setAmount(''); setNote(''); setSel(-1);
         setTimeout(() => fromCodeRef.current?.focus(), 0);
     };
+    // Double-click: the line goes back in the boxes to be corrected and added again.
+    const editLine = (i: number) => {
+        const l = lines[i];
+        setLines((ls) => ls.filter((_, k) => k !== i)); setSel(-1);
+        pickAccount(l.account); setAmount(String(l.amount)); setNote(l.note);
+    };
     const removeLine = () => {
         if (sel < 0) { toast.error('Select a line in the grid to remove.'); return; }
         setLines((ls) => ls.filter((_, i) => i !== sel)); setSel(-1);
@@ -136,27 +152,27 @@ export default function TradeCardVoucher() {
     const resetForm = () => {
         setLines([]); setSel(-1); setFromAcc(null); setFromCode(''); setFromBal(null); setAmount(''); setNote('');
         setAsAcc(null); setAsCode(''); setAsBal(null); setTaxIn('1.5');
-        setStaffId(''); setCompanyId(''); setDetail(''); setCreditDate(today()); setBillDate(''); setDueDate(''); setDateOn(false); setDate(today()); loadNo();
+        setStaffId(''); setCompanyId(''); setDetail(''); setCreditDate(today()); setBillDate(''); setDueDate(''); setDateOn(false); setDate(today()); setEditing(null); loadNo();
     };
+    const errText = (err: any, or: string) => { const d = err?.response?.data; return String(d?.detail || (d && Object.values(d)[0]) || or); };
     const save = () => {
         if (saving) return;
         if (missing.length) { toast.error(`Add ${missing.join(' and ')}.`); return; }
         if (billDate && dueDate && dueDate < billDate) { toast.error('The Due Date cannot be before the Billing Date.'); return; }
         setAsk({
-            msg: `Save Credit Card Voucher ${voucherNo} for ${fmt(total)} into ${asAcc!.name}${dueDate ? ` — due ${dmy(dueDate)}` : ''} ?`,
+            msg: `${editing ? 'Save the changes to' : 'Save'} Credit Card Voucher ${editing ? editing.no : voucherNo} for ${fmt(total)} into ${asAcc!.name}${dueDate ? ` — due ${dmy(dueDate)}` : ''} ?`,
             yes: async () => {
                 setSaving(true);
                 try {
-                    const { data } = await api.post('v1/sales/trade-cards/voucher/', {
+                    const { data } = await (editing ? api.put : api.post)(`v1/sales/trade-cards/voucher/${editing ? `${editing.id}/` : ''}`, {
                         date: dateOn ? date : today(), receipt_as: asAcc!.id, tax_pct: taxIn, staff: staffId || null, company: companyId || null, detail: detail.trim(),
                         credit_date: creditDate || null, bill_date: billDate || null, due_date: dueDate || null,
                         lines: lines.map((l) => ({ account: l.account.id, amount: l.amount, note: l.note })),
                     });
-                    toast.success(`Credit Card Voucher ${data.voucher_no} saved — ${fmt(num(data.total))}.`);
+                    toast.success(`Credit Card Voucher ${data.voucher_no} ${editing ? 'changed' : 'saved'} — ${fmt(num(data.total))}.`);
                     resetForm();
                 } catch (err: any) {
-                    const d = err?.response?.data;
-                    toast.error(String(d?.detail || (d && Object.values(d)[0]) || 'Could not save the voucher.'), { duration: 7000 });
+                    toast.error(errText(err, 'Could not save the voucher.'), { duration: 7000 });
                 } finally { setSaving(false); }
             },
         });
@@ -170,7 +186,7 @@ export default function TradeCardVoucher() {
     const [vToOn, setVToOn] = useState(false);
     const [vTo, setVTo] = useState(today);
     const runView = async () => {
-        setView({ rows: null, filter: false });
+        setView({ rows: null, filter: false }); setPicked(null);
         try {
             const params: any = { vtype: 'card_payment' };
             if (vNo.trim()) params.voucher_no = vNo.trim();
@@ -181,6 +197,55 @@ export default function TradeCardVoucher() {
         } catch { toast.error('Could not load vouchers.'); setView({ rows: [], filter: false }); }
     };
     const vRows = view?.rows || [];
+    const [picked, setPicked] = useState<number | null>(null);   // the voucher clicked in the grid
+    const pick = vRows.find((r) => r.voucher_id === picked) || null;
+    const [working, setWorking] = useState(false);
+    const openEdit = async () => {
+        if (!pick || working) return;
+        setWorking(true);
+        try {
+            const [{ data }, accs] = await Promise.all([
+                api.get(`v1/sales/trade-cards/voucher/${pick.voucher_id}/`),
+                accounts?.length ? Promise.resolve(accounts) : api.get('v1/company/ledger-accounts/').then((r) => r.data as Acc[]),
+            ]);
+            const find = (id: any) => accs.find((a) => String(a.id) === String(id));
+            const ls: Line[] = data.lines.map((l: any) => ({
+                account: find(l.account), amount: num(l.amount), note: l.note, invoice: l.invoice || undefined, pct: l.own_card ? num(l.tax_pct) : undefined,
+            }));
+            const as = find(data.receipt_as);
+            if (!as || ls.some((l) => !l.account)) { toast.error('An account of this voucher is not in the Chart of Account.'); return; }
+            resetForm();
+            setEditing({ id: data.id, no: data.voucher_no, was: Object.fromEntries(ls.map((l) => [String(l.account.id), l.amount])), asId: String(as.id), total: num(data.total) });
+            setDateOn(true); setDate(data.date); setLines(ls);
+            setTaxIn(String(num(data.tax_pct))); setStaffId(data.staff ? String(data.staff) : ''); setCompanyId(data.company ? String(data.company) : '');
+            setDetail(data.detail || ''); setCreditDate(data.credit_date || ''); setBillDate(data.bill_date || ''); setDueDate(data.due_date || '');
+            setView(null);
+            pickAccount(as, 'as');
+        } catch (err) { toast.error(errText(err, 'Could not open the voucher.'), { duration: 7000 }); }
+        finally { setWorking(false); }
+    };
+    const askEdit = () => {
+        if (lines.length && !editing) setAsk({ msg: 'The voucher you were entering is not saved. Leave it and open this one ?', yes: openEdit });
+        else openEdit();
+    };
+    const askDelete = () => {
+        if (!pick || working) return;
+        const mine = vRows.filter((r) => r.voucher_id === picked);
+        const who = mine.filter((r) => num(r.credit) > 0).map((r) => r.account).join(', ');
+        setAsk({
+            msg: `Delete Credit Card Voucher ${pick.voucher_no} — ${fmt(mine.reduce((s, r) => s + num(r.credit), 0))} from ${who} ? The invoices it paid will be owed again.`,
+            yes: async () => {
+                setWorking(true);
+                try {
+                    await api.delete(`v1/sales/trade-cards/voucher/${pick.voucher_id}/`);
+                    toast.success(`Credit Card Voucher ${pick.voucher_no} deleted.`);
+                    if (editing?.id === pick.voucher_id) resetForm(); else if (!editing) loadNo();
+                    runView();
+                } catch (err) { toast.error(errText(err, 'Could not delete the voucher.'), { duration: 7000 }); }
+                finally { setWorking(false); }
+            },
+        });
+    };
     const totDebit = vRows.reduce((s, r) => s + num(r.debit), 0);
     const totCredit = vRows.reduce((s, r) => s + num(r.credit), 0);
 
@@ -190,8 +255,9 @@ export default function TradeCardVoucher() {
     const findBtn = 'h-8 shrink-0 rounded-md border border-slate-400 bg-gradient-to-b from-white to-[#e6e6ee] px-3 text-[13px] font-bold text-slate-800 shadow-sm hover:to-[#d9d9e6] active:translate-y-px';
     const BAL = `${FIELD} flex items-center justify-end border-sky-300 bg-[#c9f6ff] font-bold text-slate-900`;
     // Balances move as the amount is typed: the account after this receipt.
-    const fromAfter = fromBal === null ? null : fromBal - num(amount);
-    const asAfter = asBal === null ? null : asBal + total;
+    // (Editing: the balance has the old payment in it, so only the difference moves it.)
+    const fromAfter = fromBal === null ? null : fromBal + (editing?.was[String(fromAcc?.id)] || 0) - num(amount);
+    const asAfter = asBal === null ? null : asBal + total - (editing && editing.asId === String(asAcc?.id) ? editing.total : 0);
 
     return (
         <div className="min-h-screen bg-[#dcdcf7] font-sans text-slate-900">
@@ -206,8 +272,8 @@ export default function TradeCardVoucher() {
                     {legend('Receipt From')}
                     <div className="grid grid-cols-[140px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
                         <span className={`${LABEL} text-[15px]`}>Voucher No</span>
-                        <div className="flex h-9 items-center justify-center rounded-md border border-slate-400 bg-[#e6e6ee] text-[19px] font-black tabular-nums text-[#1f2bd6]">{voucherNo}</div>
-                        <ReadBox value={fromAcc ? fromAcc.name : ''} className="row-span-2 h-[76px] items-start whitespace-normal py-1.5 text-[14px] font-bold" />
+                        <div className="flex h-9 items-center justify-center rounded-md border border-slate-400 bg-[#e6e6ee] text-[19px] font-black tabular-nums text-[#1f2bd6]">{editing ? editing.no : voucherNo}</div>
+                        <ReadBox value={fromAcc ? fromAcc.name : editing ? `Editing ${editing.no}` : ''} className="row-span-2 h-[76px] items-start whitespace-normal py-1.5 text-[14px] font-bold" />
 
                         <label className={`${LABEL} flex items-center gap-2 text-[15px]`}>
                             Date Voucher <input type="checkbox" checked={dateOn} onChange={(e) => { setDateOn(e.target.checked); if (!e.target.checked) setDate(today()); }} className="h-4 w-4 accent-[#3b3f8f]" />
@@ -250,11 +316,11 @@ export default function TradeCardVoucher() {
                             </thead>
                             <tbody>
                                 {lines.map((l, i) => (
-                                    <tr key={l.account.id} onClick={() => setSel(i)} className={`cursor-pointer tabular-nums ${sel === i ? 'bg-[#2f5bd3] text-white' : 'hover:bg-indigo-50'}`}>
+                                    <tr key={l.account.id} onClick={() => setSel(i)} onDoubleClick={() => editLine(i)} title="Double-click to correct this line" className={`cursor-pointer tabular-nums ${sel === i ? 'bg-[#2f5bd3] text-white' : 'hover:bg-indigo-50'}`}>
                                         <td className="border-b border-r border-slate-300 px-1.5 py-1">{i + 1}</td>
                                         <td className="border-b border-r border-slate-300 px-1.5 py-1 font-mono">{l.account.acc_id}</td>
                                         <td className="overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1" title={l.note ? `${l.account.name} — ${l.note}` : l.account.name}>
-                                            {l.account.name}{l.note && <span className={sel === i ? 'text-white/80' : 'text-slate-500'}>{`  — ${l.note}`}</span>}
+                                            {l.account.name}{l.invoice && <span className={sel === i ? 'text-white/80' : 'text-[#1f2bd6]'}>{` (${l.invoice})`}</span>}{l.note && <span className={sel === i ? 'text-white/80' : 'text-slate-500'}>{`  — ${l.note}`}</span>}
                                         </td>
                                         <td className="border-b border-r border-slate-300 px-1.5 py-1 text-right font-semibold">{fmt(l.amount)}</td>
                                     </tr>
@@ -316,8 +382,9 @@ export default function TradeCardVoucher() {
                     {missing.length > 0 && <span className="mr-auto text-[12.5px] text-slate-500">To save, add {missing.join(' and ')}.</span>}
                     {!missing.length && <span className="mr-auto" />}
                     <button type="button" onClick={save} disabled={saving || missing.length > 0} className={ACTION_BTN}>
-                        {saving ? <Loader2 size={14} className="animate-spin" /> : <><span className="underline">S</span>ave</>}
+                        {saving ? <Loader2 size={14} className="animate-spin" /> : editing ? <><span className="underline">S</span>ave Changes</> : <><span className="underline">S</span>ave</>}
                     </button>
+                    {editing && <button type="button" onClick={() => setAsk({ msg: `Leave ${editing.no} as it was saved ?`, yes: resetForm })} className={ACTION_BTN}>Stop Editing</button>}
                     <button type="button" onClick={() => setView({ rows: null, filter: true })} className={ACTION_BTN}><span className="underline">V</span>iew</button>
                     <button type="button" onClick={closeWindow} className={ACTION_BTN}><span className="underline">C</span>ancel</button>
                 </div>
@@ -340,7 +407,8 @@ export default function TradeCardVoucher() {
                                 </thead>
                                 <tbody>
                                     {vRows.map((r, i) => (
-                                        <tr key={i} className={`tabular-nums ${r.line === 1 && i > 0 ? 'border-t-2 border-t-slate-400' : ''} ${num(r.debit) > 0 ? 'bg-[#eaffea]' : 'bg-white'}`}>
+                                        <tr key={i} onClick={() => setPicked(r.voucher_id)}
+                                            className={`cursor-pointer tabular-nums ${r.line === 1 && i > 0 ? 'border-t-2 border-t-slate-400' : ''} ${picked === r.voucher_id ? 'bg-[#2f5bd3] text-white' : num(r.debit) > 0 ? 'bg-[#eaffea]' : 'bg-white'}`}>
                                             {[r.voucher_no, dmy(r.date), r.acc_id, r.account, r.detail, r.staff,
                                               num(r.debit) ? fmt(num(r.debit)) : '', num(r.credit) ? fmt(num(r.credit)) : ''].map((v, k) => (
                                                 <td key={k} title={String(v ?? '')} className={`overflow-hidden text-ellipsis whitespace-nowrap border-b border-r border-slate-300 px-1.5 py-1 ${k >= 6 ? 'text-right' : ''}`}>{v}</td>
@@ -356,7 +424,9 @@ export default function TradeCardVoucher() {
                             <ReadBox value={<span className="text-[#1f2bd6]">{vRows.length} line(s)</span>} className="w-[220px]" />
                             <span className={`${LABEL} text-[15px]`}>Total Debit</span><div className={`${BAL} w-[170px]`}>{fmt(totDebit)}</div>
                             <span className={`${LABEL} text-[15px]`}>Total Credits</span><div className={`${BAL} w-[170px]`}>{fmt(totCredit)}</div>
-                            <span className="flex-1" />
+                            <span className="flex-1 text-[13px] text-slate-700">{pick ? (pick.legacy ? `${pick.voucher_no} is from the old program — it cannot be changed here.` : pick.voucher_no) : 'Click a voucher to edit or delete it.'}</span>
+                            {may('update') && <button type="button" onClick={askEdit} disabled={!pick || pick.legacy || working} className={ACTION_BTN}><span className="underline">E</span>dit</button>}
+                            {may('delete') && <button type="button" onClick={askDelete} disabled={!pick || pick.legacy || working} className={`${ACTION_BTN} !text-red-700`}><span className="underline">D</span>elete</button>}
                             <button type="button" onClick={() => setView({ rows: view.rows, filter: true })} className={ACTION_BTN}>Search</button>
                             <button type="button" onClick={() => { setView(null); resetForm(); }} className={ACTION_BTN}><span>Add <span className="underline">N</span>ew</span></button>
                             <button type="button" onClick={() => askClose(() => setView(null))} className={ACTION_BTN}><span className="underline">C</span>ancel</button>

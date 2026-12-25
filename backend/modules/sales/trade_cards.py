@@ -111,6 +111,32 @@ def card_bills(user, upto=None):
     return rows
 
 
+def _undo_payment(v):
+    """Take a card payment voucher back: the invoices it settled are owed again, its entries and its
+    Credit Card Report rows are removed. The voucher itself is left, empty."""
+    from modules.payments import services
+    from modules.payments.models import TransactionPayment
+    tps = list(TransactionPayment.objects.filter(source_type='order', reference=v.voucher_no,
+                                                 note=f'Receipt Voucher {v.voucher_no}'))
+    for tp in tps:
+        services._remove_installment_ledger(tp)
+        tp.delete()
+    for sid in {tp.source_id for tp in tps}:
+        services.recompute_parent('order', sid)
+    v.card_payments.all().delete()
+    v.lines.all().delete()
+
+
+def _log(request, action, text):
+    from modules.users.models import UserActivityLog
+    UserActivityLog.objects.create(user=request.user, action=action, description=text)
+
+
+def _voucher_text(v):
+    who = ', '.join(f'{l.account.name} {l.credit:,.2f}' for l in v.lines.select_related('account') if l.credit > 0)
+    return f'{v.date:%d-%m-%Y}, {v.total:,.2f} ({who})'
+
+
 class TradeCardViewSet(viewsets.ViewSet):
     """Cards: list / create / update / delete (unused). Card payments: GET / POST payments/."""
     permission_classes = [permissions.IsAdminUser]
@@ -243,6 +269,65 @@ class TradeCardViewSet(viewsets.ViewSet):
         credit_date / bill_date / due_date (the card's). Each customer Cr (settling their unpaid invoices,
         oldest first) / Receipt as Dr the total; each customer's payment goes in the Credit Card Report
         with its card tax."""
+        return self._save_voucher(request)
+
+    def _saved_voucher(self, vid, lock=False):
+        """(voucher, why it cannot be changed)"""
+        qs = scope_to_tenant(self.request.user, Voucher.objects.filter(pk=vid, vtype='card_payment'), 'tenant')
+        v = (qs.select_for_update() if lock else qs).first()
+        if not v:
+            return None, Response({'detail': 'Credit card voucher not found.'}, status=404)
+        if v.legacy:
+            return None, Response({'detail': f'{v.voucher_no} came from the old program and cannot be changed here.'}, status=400)
+        return v, None
+
+    @action(detail=False, methods=['get', 'put', 'delete'], url_path=r'voucher/(?P<vid>[0-9]+)')
+    def saved_voucher(self, request, vid=None):
+        """One saved card payment (the Credit Card Voucher, or paid by card at the sale). PUT, body as
+        voucher/: the old payment is taken back and the corrected one posted under the same number.
+        DELETE: taken back and removed."""
+        with transaction.atomic():
+            v, err = self._saved_voucher(vid, lock=request.method != 'GET')
+            if err:
+                return err
+            if request.method == 'GET':
+                return Response(self._voucher_form(v))
+            if request.method == 'PUT':
+                res = self._save_voucher(request, v)
+                if res.status_code >= 400:
+                    transaction.set_rollback(True)
+                return res
+            no, text = v.voucher_no, _voucher_text(v)
+            _undo_payment(v)
+            v.delete()
+            _log(request, 'delete', f'Credit Card Voucher {no} deleted: {text}')
+        return Response({'voucher_no': no})
+
+    def _voucher_form(self, v):
+        """A saved voucher as its window's boxes."""
+        lines = list(v.lines.select_related('account').order_by('line'))
+        pays = {p.customer_acc_id: p for p in v.card_payments.select_related('order')}
+        dr = next((l for l in lines if l.debit > 0), None)
+        detail = '' if v.detail.startswith('Paid by card') else v.detail
+        out = []
+        for l in lines:
+            if l.credit <= 0:
+                continue
+            note = '' if l.detail.startswith('Paid by card') or l.detail == detail else l.detail
+            if detail and note.endswith(f' - {detail}'):
+                note = note[:-len(detail) - 3]
+            p = pays.get(l.account_id)
+            out.append({'account': l.account_id, 'acc_id': l.account.acc_id, 'name': l.account.name, 'amount': l.credit, 'note': note,
+                        'tax_pct': p.tax_pct if p else 0, 'own_card': bool(p and p.payer_card_id),
+                        'invoice': p.order.tracking_id if p and p.order_id else ''})
+        pct = next((x['tax_pct'] for x in out if not x['own_card']), out[0]['tax_pct'] if out else 0)
+        return {'id': v.id, 'voucher_no': v.voucher_no, 'date': v.date, 'receipt_as': dr.account_id if dr else None, 'tax_pct': pct,
+                'staff': v.staff_id, 'company': v.company_id, 'detail': detail, 'credit_date': v.card_credit_date,
+                'bill_date': v.card_bill_date, 'due_date': v.card_due_date, 'total': v.total, 'lines': out}
+
+    def _save_voucher(self, request, old=None):
+        """Post a card payment voucher; `old`: the saved one it replaces (the number, and what the
+        window does not show - the card, the invoice it was paid on - are kept)."""
         from .vouchers import VoucherViewSet, _allocate_to_orders
         d = request.data
         cards = self._cards()
@@ -263,6 +348,8 @@ class TradeCardViewSet(viewsets.ViewSet):
                 return Response({'detail': f'Enter an amount for {acc.name}.'}, status=400)
             if recv_acc and acc.pk == recv_acc.pk:
                 return Response({'detail': 'Receipt From and Receipt as cannot be the same account.'}, status=400)
+            if any(a.pk == acc.pk for a, _, _ in lines):
+                return Response({'detail': f'{acc.name} is in the list twice.'}, status=400)
             lines.append((acc, amt, str(x.get('note') or '').strip()[:200]))
         if not lines:
             return Response({'detail': 'Add at least one Receipt From customer with an amount.'}, status=400)
@@ -290,24 +377,52 @@ class TradeCardViewSet(viewsets.ViewSet):
         detail = str(d.get('detail') or '').strip()[:200]
         total = sum((a for _, a, _ in lines), Z)
         tid = tenant_id_for(request.user) or cards_acc.tenant_id
+        was, auto = {}, ''
+        if old:
+            was = {p.customer_acc_id: p for p in old.card_payments.select_related('order', 'receiver_card', 'payer_card')}
+            same_acc = old.lines.filter(debit__gt=0, account=cards_acc).exists()
+            first = next(iter(was.values()), None)
+            if same_acc and first:   # the same card account: the receiver card stays as it was saved
+                recv, recv_acc = first.receiver_card, first.receiver_acc
+            # Its own wording ("Paid by card - S26... - name") stays while the card and the customers do.
+            if same_acc and old.detail.startswith('Paid by card') and set(was) <= {a.pk for a, _, _ in lines}:
+                auto = old.detail
         on = card_label(recv) if recv else cards_acc.name
+        head = dict(date=day, staff=staff, company=company, bank=(recv.bank if recv else '')[:80],
+                    detail=detail or auto or f'Paid by card on {on}'[:255], card_credit_date=credit_date,
+                    card_bill_date=bill_date, card_due_date=due_date, total=total)
         with transaction.atomic():
-            v = Voucher.objects.create(voucher_no=VoucherViewSet.next_no(day), vtype='card_payment', date=day, staff=staff,
-                                       company=company, bank=(recv.bank if recv else '')[:80], detail=detail or f'Paid by card on {on}'[:255],
-                                       card_credit_date=credit_date, card_bill_date=bill_date, card_due_date=due_date,
-                                       total=total, created_by=request.user, tenant_id=tid)
+            if old:
+                v, before = old, _voucher_text(old)
+                _undo_payment(v)
+                for k, val in head.items():
+                    setattr(v, k, val)
+                if not due_date:
+                    v.card_paid_on = None
+                v.save()
+            else:
+                v = Voucher.objects.create(voucher_no=VoucherViewSet.next_no(day), vtype='card_payment', created_by=request.user,
+                                           tenant_id=tid, **head)
             for i, (acc, amt, note) in enumerate(lines, 1):
-                left = _allocate_to_orders(acc.customer_id, amt, v, request.user, 'bank_transfer')
-                det = ' - '.join(x for x in (note, detail) if x) or f'Paid by card - {acc.name}'
+                prev = was.get(acc.pk)
+                order = prev.order if prev else None   # paid by card on that invoice: it is settled first
+                left = _allocate_to_orders(acc.customer_id, amt, v, request.user, 'bank_transfer', first=order.pk if order else None)
+                det = ' - '.join(x for x in (note, detail) if x) or f'Paid by card{" - " + order.tracking_id if order else ""} - {acc.name}'
                 VoucherLine.objects.create(voucher=v, line=i, account=acc, credit=amt, unallocated=left, detail=det[:255])
-                payer = cards.filter(holder_type='customer', customer_acc=acc, status='active').first()
-                pct = _d(payer.tax_pct) if payer else tax_pct
-                CardPayment.objects.create(voucher=v, date=day, customer_acc=acc, amount=amt, receiver_card=recv, receiver_acc=recv_acc,
+                if prev:   # its own card, at the % it was paid at
+                    payer, pct = prev.payer_card, _d(prev.tax_pct) if prev.payer_card_id else tax_pct
+                else:
+                    payer = cards.filter(holder_type='customer', customer_acc=acc, status='active').first()
+                    pct = _d(payer.tax_pct) if payer else tax_pct
+                CardPayment.objects.create(voucher=v, order=order, date=day, customer_acc=acc, amount=amt, receiver_card=recv, receiver_acc=recv_acc,
                                            payer_card=payer, tax_pct=pct, tax_amount=_money(amt * pct / 100), staff=staff,
                                            note=det[:255], tenant_id=tid)
             VoucherLine.objects.create(voucher=v, line=len(lines) + 1, account=cards_acc, debit=total,
                                        detail=f'Card {on}'[:255])
-        return Response({'id': v.id, 'voucher_no': v.voucher_no, 'total': total}, status=status.HTTP_201_CREATED)
+            if old:
+                _log(request, 'update', f'Credit Card Voucher {v.voucher_no} changed: was {before}; now {_voucher_text(v)}')
+        return Response({'id': v.id, 'voucher_no': v.voucher_no, 'total': total},
+                        status=status.HTTP_200_OK if old else status.HTTP_201_CREATED)
 
     @action(detail=False, methods=['get', 'post'])
     def dues(self, request):
