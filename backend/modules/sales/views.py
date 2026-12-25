@@ -822,11 +822,24 @@ class OrderViewSet(BranchScopedQuerysetMixin, viewsets.ModelViewSet):
                 total += rem
                 if o.due_date and (earliest_due is None or o.due_date < earliest_due):
                     earliest_due = o.due_date
-        # Trade 1.0 sale returns are credited to the customer.
-        from .trade_returns import customer_return_credit
-        from .vouchers import customer_voucher_credit
-        total -= customer_return_credit(cust_id, request.user)
-        total -= customer_voucher_credit(cust_id, request.user)
+        from modules.company.models import LedgerAccount
+        if scope_to_tenant(request.user, LedgerAccount.objects.filter(customer_id=cust_id), 'tenant').exists():
+            # What the account owes: the ledger (imported history included), the sales and the returns —
+            # the same figure as the late notice, the vouchers and the reports. Imported bills carry
+            # their payments in the ledger, so adding up unpaid bills gives 0 for them.
+            from .trade_dues import customer_balance as ledger_balance
+            total = ledger_balance(request.user, int(cust_id))
+            if exclude_id:
+                o = scope_to_tenant(request.user, Order.objects.filter(id=exclude_id, customer_id=cust_id, tracking_id__startswith='S')
+                                    .exclude(status__in=['CANCELLED', 'REJECTED']), 'tenant').first()
+                if o:
+                    total -= Decimal(str(o.total_amount or 0)) - Decimal(str(o.paid_at_sale or 0))
+        else:
+            # Trade 1.0 sale returns are credited to the customer.
+            from .trade_returns import customer_return_credit
+            from .vouchers import customer_voucher_credit
+            total -= customer_return_credit(cust_id, request.user)
+            total -= customer_voucher_credit(cust_id, request.user)
         return Response({
             'previous_balance': float(total),
             'due_date': earliest_due.isoformat() if earliest_due else None,
