@@ -178,6 +178,7 @@ const MENUS: Menu[] = [
             rp('411', 'stock_movement', 'Inventory Trans & Stock Summary'),
             rp('411', 'sale_stock', 'Sales & Stock Summary'),
             rp('411', 'company_sale_stock', 'Company-wise Sale & Stock'),
+            rp('411', 'company_stock', 'Company-wise Stock Report'),
             rp('401', 'stock_summary', 'Company-wise Stock Summary'),
             rp('401', 'stock_company_all_rate', 'Stock with Pur.Rate (company-wise)'),
             SEP,

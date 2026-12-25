@@ -2036,6 +2036,7 @@ CATEGORIES = [
         ('stock_movement', 'Inventory Trans & Stock Summary (Opening / In / Out / Closing)', [F_D, 'find?:company'], 'rpt_stock_position'),
         ('sale_stock', 'Sales & Stock Summary (Product-wise)', [F_D, F_S, F_A, 'find?:company'], 'rpt_stock_position'),
         ('company_sale_stock', 'Company-wise Sale & Stock', [F_D], 'rpt_stock_summary'),
+        ('company_stock', 'Company-wise Stock Report (stock left, sold, pending)', [F_D, 'find?:company'], 'rpt_stock_summary'),
         ('last_sale', 'Last Sale Detection (not sold since From date)', [F_D, 'find?:company'], 'rpt_stock_position'),
         None,
         ('price_list', 'Price List (T.P / Retail)', ['find?:company'], 'rpt_stock_no_pur_rate'),
@@ -2094,7 +2095,7 @@ from .trade_closing import (r_business_summary, r_credit_company, r_credit_compa
                             r_return_summary, r_saleman_day_closing, r_saleman_profit)
 from .trade_company_reports import (r_co_profit_products, r_co_sale_monthly, r_co_sale_products, r_co_sale_yearly, r_profit_daily,  # noqa: E402
                                     r_profit_expense_daily, r_profit_expense_monthly, r_profit_expense_yearly, r_profit_monthly,
-                                    r_profit_yearly, r_sale_report, r_sale_report_products)
+                                    r_profit_yearly, r_sale_report, r_sale_report_products, r_company_stock)
 from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sale_stock, r_customer_detail_ledger, r_customer_ledger,  # noqa: E402,F401
                                  r_customer_monthly, r_dead_parties, r_last_sale, r_order_form, r_outstanding_invoice, r_over_limit,
                                  r_payable_aging, r_price_list, r_price_list_cost, r_product_customer, r_receivable_aging, r_sale_category,

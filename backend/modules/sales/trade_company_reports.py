@@ -419,3 +419,43 @@ def r_sale_report_products(ctx):
     return _out('Sale Report (Per Product)', ctx, cols, rows or [R('Nothing in these dates.')],
                 ['', f'Grand Total ({n} products)', *T[:7], _rs(T[7]), '', ''] if rows else None,
                 subtitle=_report_sub(ctx, dto) + ' · quantities in pieces, bonus included · Pending Since = when the goods still unsold were bought')
+
+
+def r_company_stock(ctx):
+    """411: each company's stock — what was bought, sold, what is left, since when it is lying unsold,
+    and how much of its goods is still unpaid in the market."""
+    from modules.products.models import Product
+    from .trade_closing import _company_credit
+    data, dto = _sale_report(ctx)
+    tp = {pid: _d(v) for pid, v in ctx.scope(Product.objects.all()).values_list('id', 'selling_price')}
+    owed = defaultdict(lambda: Z)
+    for cname, _s, _a, _b, v in _company_credit(_Dates(ctx, None, dto))[0]:
+        owed[cname] += v
+    groups = defaultdict(list)
+    for x in data:
+        groups[x[1].company].append(x)
+
+    def blank():
+        return [0, 0, 0, Z, 0, 0, Z, Z]
+    rows, T, n = [], blank(), 0
+    for co in sorted(groups, key=lambda c: (c == NO_CO, c.lower())):
+        rows.append(R(co, t='g'))
+        s, since_co = blank(), None
+        for pid, p, a, opening, left, since in sorted(groups[co], key=lambda x: x[1].name.lower()):
+            v = [opening + a[ADJ], a[PUR] - a[PRET], a[SOLD] - a[SRET], a[SAMT], a[DMG], left, p.cost * left, tp.get(pid, Z) * left]
+            pend = since if left > 0 else None
+            rows.append(R(p.sku, p.name, *v[:3], _rs(v[3]), *v[4:6], _rs(v[6]), _rs(v[7]),
+                          (_dmy(pend) or 'Opening') if left > 0 else '', (dto - pend).days if pend else '', ''))
+            _add(s, v); n += 1
+            if pend and (since_co is None or pend < since_co):
+                since_co = pend
+        rows.append(R('', f'Total {co}', *s[:3], _rs(s[3]), *s[4:6], _rs(s[6]), _rs(s[7]), _dmy(since_co) if since_co else '',
+                      (dto - since_co).days if since_co else '', _rs(owed.get(co, Z)), t='s'))
+        _add(T, s)
+    bq = sum((owed.get(co, Z) for co in groups), Z)
+    cols = [('PID', 'l'), ('Product', 'l'), ('Opening', 'r'), ('Purchased', 'r'), ('Sold', 'r'), ('Sold Rs', 'r'), ('Damage', 'r'),
+            ('Stock Left', 'r'), ('Stock Rs (Pur)', 'r'), ('Stock Rs (TP)', 'r'), ('Unsold Since', 'l'), ('Days', 'r'), ('Pending in Market', 'r')]
+    return _out('Company-wise Stock Report', ctx, cols, rows or [R('Nothing in these dates.')],
+                ['', f'Grand Total ({len(groups)} companies, {n} products)', *T[:3], _rs(T[3]), *T[4:6], _rs(T[6]), _rs(T[7]), '', '', _rs(bq)] if rows else None,
+                subtitle=_report_sub(ctx, dto) + ' · pieces, bonus included · Purchased / Sold are less their returns · Stock Left = Opening + Purchased − Sold − Damage'
+                ' · Unsold Since = when the goods still lying were bought · Pending in Market = this company\'s goods sold on credit and still unpaid')

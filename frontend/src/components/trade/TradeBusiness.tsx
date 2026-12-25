@@ -136,6 +136,7 @@ export default function TradeBusiness() {
     const [sFrom, setSFrom] = useState(monthStart());
     const [sTo, setSTo] = useState(todayIso());
     const [nonce, setNonce] = useState(0);
+    const [coQ, setCoQ] = useState('');
     const [companies, setCompanies] = useState<{ id: number; name: string }[]>([]);
     useEffect(() => {
         (async () => {
@@ -236,6 +237,7 @@ export default function TradeBusiness() {
                             {cFrom && <button type="button" onClick={() => setCFrom('')} className="text-[11.5px] font-bold text-slate-400 hover:text-slate-700">all</button>}
                         </label>
                         {tab === 'credit' && coSelect}
+                        {tab === 'company_credit' && <div className="w-[300px]"><SearchBox value={coQ} onChange={setCoQ} placeholder="Search company name…" /></div>}
                     </>
                 )}
                 {tab === 'sale' && (
@@ -262,7 +264,7 @@ export default function TradeBusiness() {
                     {tab === 'summary' && (posOk ? <SummaryTab p={posOk} c={creditOk} go={setTab} /> : <Spinner />)}
                     {tab === 'balance' && (posOk ? <BalanceTab p={posOk} /> : <Spinner />)}
                     {tab === 'credit' && (creditOk ? <CreditTab c={creditOk} /> : <Spinner text="Working out every booker's credit…" />)}
-                    {tab === 'company_credit' && (creditOk ? <CompanyCreditTab c={creditOk} /> : <Spinner text="Working out every company's credit…" />)}
+                    {tab === 'company_credit' && (creditOk ? <CompanyCreditTab c={creditOk} q={coQ} setQ={setCoQ} /> : <Spinner text="Working out every company's credit…" />)}
                     {tab === 'suppliers' && (posOk ? <SuppliersTab p={posOk} /> : <Spinner />)}
                     {tab === 'customers' && (posOk ? <CustomersTab p={posOk} /> : <Spinner />)}
                     {tab === 'stock' && (stock?.k === stockKey ? <StockTab s={stock.d} /> : <Spinner text="Counting the stock…" />)}
@@ -651,7 +653,7 @@ function OldBalances({ c }: { c: Credit }) {
 /* ═════════════════════════ Company Credit ═════════════════════════ */
 type CoShop = { shop: Shop; amount: number; bills: { b: Bill; amount: number }[] };
 type CoBooker = { name: string; amount: number; shops: Map<number, CoShop> };
-function CompanyCreditTab({ c }: { c: Credit }) {
+function CompanyCreditTab({ c, q, setQ }: { c: Credit; q: string; setQ: (v: string) => void }) {
     const tree = useMemo(() => {
         const m = new Map<string, { amount: number; bookers: Map<string, CoBooker> }>();
         c.bookers.forEach((bk) => bk.shops.forEach((s) => s.bills.forEach((x) => x.companies.forEach((co) => {
@@ -662,18 +664,19 @@ function CompanyCreditTab({ c }: { c: Credit }) {
         }))));
         return [...m.entries()].map(([name, e]) => ({ name, amount: e.amount, bookers: [...e.bookers.values()].sort((a, z) => z.amount - a.amount) })).sort((a, z) => z.amount - a.amount);
     }, [c]);
-    const [q, setQ] = useState('');
     const [sel, setSel] = useState<string>(tree[0]?.name || '');
     const [openB, setOpenB] = useState<Set<string>>(new Set());
     useEffect(() => setOpenB(new Set()), [sel]);
     const shown = tree.filter((t) => !q.trim() || t.name.toLowerCase().includes(q.trim().toLowerCase()));
+    // Searching picks the first company that matches.
+    useEffect(() => { if (q.trim() && shown.length && !shown.some((t) => t.name === sel)) setSel(shown[0].name); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
     const co = tree.find((t) => t.name === sel) || null;
     const total = tree.reduce((s, t) => s + t.amount, 0);
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="no-print grid min-h-[560px] flex-1 gap-3 lg:grid-cols-[380px_1fr]">
                 <div className={`${CARD} flex min-h-0 flex-col overflow-hidden`}>
-                    <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3"><div><div className="text-[15px] font-black">Company credit in the market</div><div className="text-[12px] font-semibold text-slate-400">their goods sold on credit and still unpaid</div></div><SearchBox value={q} onChange={setQ} /></div>
+                    <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3"><div><div className="text-[15px] font-black">Company credit in the market</div><div className="text-[12px] font-semibold text-slate-400">their goods sold on credit and still unpaid</div></div></div>
                     <div className="min-h-0 flex-1 overflow-auto p-2">
                         {shown.map((t) => (
                             <button key={t.name} type="button" onClick={() => setSel(t.name)} className={`mb-1 w-full rounded-xl px-3 py-2.5 text-left transition ${sel === t.name ? 'bg-[#2B2F8F] text-white shadow-md' : 'hover:bg-slate-50'}`}>
@@ -683,7 +686,7 @@ function CompanyCreditTab({ c }: { c: Credit }) {
                             </button>
                         ))}
                     </div>
-                    <div className="flex justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-[13.5px] font-black"><span>{tree.length} companies</span><span className="tabular-nums">SUM = {n2(total)}</span></div>
+                    <div className="flex justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-[13.5px] font-black"><span>{q.trim() ? `${shown.length} of ${tree.length}` : tree.length} companies</span><span className="tabular-nums">SUM = {n2(q.trim() ? shown.reduce((s, t) => s + t.amount, 0) : total)}</span></div>
                 </div>
                 <div className={`${CARD} flex min-h-0 flex-col overflow-hidden`}>
                     {!co ? <div className="m-auto text-slate-400">Nothing owed.</div> : <>
@@ -926,6 +929,14 @@ function SaleTab({ s }: { s: Sale }) {
                         </div>
                     );
                 })}
+            </div>
+            <div className="no-print flex flex-wrap items-center gap-x-8 gap-y-2 rounded-2xl bg-gradient-to-r from-[#2B2F8F] to-[#1f2370] px-5 py-3.5 text-white shadow-md">
+                <div><div className="text-[12px] font-bold uppercase tracking-wide text-indigo-200">All salesmen · total</div><div className="text-[12px] font-semibold text-indigo-200">{s.bookers.length} salesmen · {dmy(s.from)} to {dmy(s.to)}</div></div>
+                <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Total Sale</div><div className="text-[26px] font-black tabular-nums">{n0(g[0])}</div></div>
+                {!hide && <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Total Profit</div><div className={`text-[26px] font-black tabular-nums ${g[1] < 0 ? 'text-red-300' : 'text-emerald-300'}`}>{n0(g[1])}</div></div>}
+                {!hide && <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Profit %</div><div className="text-[26px] font-black tabular-nums text-amber-300">{pct(g[1], g[0]).toFixed(1)}%</div></div>}
+                <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Bills</div><div className="text-[26px] font-black tabular-nums">{g[3]}</div></div>
+                <div><div className="text-[11.5px] font-bold uppercase text-indigo-200">Cartons</div><div className="text-[26px] font-black tabular-nums">{g[2].toFixed(1)}</div></div>
             </div>
             <div className={`${CARD} overflow-hidden`}>
                 <div className="no-print flex items-center gap-4 border-b border-slate-100 px-4 py-2.5">
