@@ -2072,9 +2072,29 @@ CATEGORIES = [
         ('delivery_report', 'Delivery Report (boy, shop, delivered / returned, profit, salary)', [F_D, F_S], 'rpt_sale_saleman'),
         ('attendance', 'Staff Attendance & Salary', [F_D, F_S], 'rpt_sale_saleman'),
     ]),
+    ('414', '414-Company Sale / Profit / Sale Report', [
+        ('co_sale_products', 'Company-wise Sale (All Products, Net Sale)', [F_D, F_S, 'find?:company'], 'rpt_sale_company'),
+        ('co_sale_monthly', 'Company-wise Sale (Per Month)', [F_D, F_S, 'find?:company'], 'rpt_sale_company'),
+        ('co_sale_yearly', 'Company-wise Sale (Yearly)', [F_D, F_S, 'find?:company'], 'rpt_sale_company'),
+        None,
+        ('co_profit_products', 'Company-wise Profit (Purchase, Sale, Profit per Product)', [F_D, 'find?:company'], 'rpt_profit_loss'),
+        ('profit_daily', 'Total Profit - Daily', [F_D, 'find?:company'], 'rpt_profit_loss'),
+        ('profit_monthly', 'Total Profit - Monthly', [F_D, 'find?:company'], 'rpt_profit_loss'),
+        ('profit_yearly', 'Total Profit - Yearly', [F_D, 'find?:company'], 'rpt_profit_loss'),
+        None,
+        ('profit_expense_daily', 'Profit Without / With Expense - Daily', [F_D], 'rpt_profit_loss'),
+        ('profit_expense_monthly', 'Profit Without / With Expense - Monthly', [F_D], 'rpt_profit_loss'),
+        ('profit_expense_yearly', 'Profit Without / With Expense - Yearly', [F_D], 'rpt_profit_loss'),
+        None,
+        ('sale_report', 'Sale Report (Company-wise: purchase, sold, return, damage, left, baqaya)', [F_D, 'find?:company'], 'rpt_profit_loss'),
+        ('sale_report_products', 'Sale Report (Per Product)', [F_D, 'find?:company'], 'rpt_profit_loss'),
+    ]),
 ]
 from .trade_closing import (r_business_summary, r_credit_company, r_credit_company_detail, r_credit_saleman, r_daily_cash_flow, r_load_sheet,  # noqa: E402
                             r_return_summary, r_saleman_day_closing, r_saleman_profit)
+from .trade_company_reports import (r_co_profit_products, r_co_sale_monthly, r_co_sale_products, r_co_sale_yearly, r_profit_daily,  # noqa: E402
+                                    r_profit_expense_daily, r_profit_expense_monthly, r_profit_expense_yearly, r_profit_monthly,
+                                    r_profit_yearly, r_sale_report, r_sale_report_products)
 from .trade_reports_more import (r_area_product, r_company_monthly, r_company_sale_stock, r_customer_detail_ledger, r_customer_ledger,  # noqa: E402,F401
                                  r_customer_monthly, r_dead_parties, r_last_sale, r_order_form, r_outstanding_invoice, r_over_limit,
                                  r_payable_aging, r_price_list, r_price_list_cost, r_product_customer, r_receivable_aging, r_sale_category,

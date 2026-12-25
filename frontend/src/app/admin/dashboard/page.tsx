@@ -153,6 +153,25 @@ const MENUS: Menu[] = [
     { title: 'Reports', items: [
         { label: 'Data Reports (all)', href: '/admin/trade/reports' },
         SEP,
+        rp('414', 'sale_report', 'Sale Report (Company-wise)'),
+        rp('414', 'sale_report_products', 'Sale Report (Per Product)'),
+        { label: 'Company-wise Sale', sub: true, children: [
+            rp('414', 'co_sale_products', 'All Products (Net Sale)'),
+            rp('414', 'co_sale_monthly', 'Per Month'),
+            rp('414', 'co_sale_yearly', 'Yearly'),
+        ] },
+        { label: 'Company Profit', sub: true, children: [
+            rp('414', 'co_profit_products', 'Company-wise Profit (Per Product)'),
+            SEP,
+            rp('414', 'profit_daily', 'Total Profit - Daily'),
+            rp('414', 'profit_monthly', 'Total Profit - Monthly'),
+            rp('414', 'profit_yearly', 'Total Profit - Yearly'),
+            SEP,
+            rp('414', 'profit_expense_daily', 'Profit Without / With Expense - Daily'),
+            rp('414', 'profit_expense_monthly', 'Profit Without / With Expense - Monthly'),
+            rp('414', 'profit_expense_yearly', 'Profit Without / With Expense - Yearly'),
+        ] },
+        SEP,
         { label: 'Inventory', sub: true, children: [
             rp('401', 'stock_taking', 'Stock Taking List'),
             rp('401', 'stock_position', 'Stock Position'),
