@@ -20,7 +20,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from core.scoping import scope_to_tenant, tenant_id_for
-from .models import CardBill, CardPayment, SalesStaff, TradeCard, Voucher, VoucherLine
+from .models import CardBill, CardPayment, CardSwipe, SalesStaff, TradeCard, Voucher, VoucherLine
 
 Z = Decimal('0')
 CARDS_ACC = '12040009'     # Credit Cards: card payments to come in from the bank
@@ -135,6 +135,32 @@ def _log(request, action, text):
 def _voucher_text(v):
     who = ', '.join(f'{l.account.name} {l.credit:,.2f}' for l in v.lines.select_related('account') if l.credit > 0)
     return f'{v.date:%d-%m-%Y}, {v.total:,.2f} ({who})'
+
+
+def _swipe_rows(user, q):
+    """The card machine's swipes for the Credit Card Report, same filters and columns as the payments.
+    They have no saleman and no receiver card, so those filters leave them out."""
+    if q.get('receiver') or q.get('staff'):
+        return []
+    qs = scope_to_tenant(user, CardSwipe.objects.all(), 'tenant').select_related('voucher', 'card__staff', 'card__customer_acc')
+    for k in ('card', 'payer'):
+        if q.get(k):
+            qs = qs.filter(card_id=q[k])
+    if q.get('date_from'):
+        qs = qs.filter(date__gte=q['date_from'])
+    if q.get('date_to'):
+        qs = qs.filter(date__lte=q['date_to'])
+    if q.get('q'):
+        s = q['q'].strip()
+        qs = qs.filter(Q(card_number__icontains=s) | Q(card__holder_name__icontains=s) | Q(card__bank__icontains=s)
+                       | Q(machine__icontains=s) | Q(note__icontains=s) | Q(voucher__voucher_no__icontains=s))
+    return [{
+        'id': f's{x.id}', 'date': x.date, 'voucher_no': x.voucher.voucher_no if x.voucher_id else '', 'invoice': '',
+        'customer': '', 'customer_code': '', 'amount': x.amount, 'tax_pct': x.tax_pct, 'tax': x.tax_amount, 'net': x.amount - x.tax_amount,
+        'receiver': x.machine, 'receiver_bank': '', 'receiver_no': '', 'receiver_holder': x.machine,
+        'payer': x.card_number, 'payer_bank': '', 'payer_no': x.card_number, 'payer_holder': holder_of(x.card) if x.card_id else '',
+        'staff': '', 'note': x.note,
+    } for x in qs.order_by('date', 'time', 'machine', 'row')[:5000]]
 
 
 class TradeCardViewSet(viewsets.ViewSet):
@@ -493,6 +519,8 @@ class TradeCardViewSet(viewsets.ViewSet):
                 'payer_no': p.payer_card.card_no if p.payer_card_id else '', 'payer_holder': holder_of(p.payer_card) if p.payer_card_id else '',
                 'staff': p.staff.name if p.staff_id else '', 'note': p.note,
             })
+        out += _swipe_rows(request.user, q)
+        out.sort(key=lambda r: r['date'])   # date-wise, payments and machine swipes together
         return Response(out)
 
     def _pay(self, request):

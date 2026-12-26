@@ -6,12 +6,13 @@
  * Every payment made by card: date, voucher, invoice, customer, the payer's
  * card (holder · bank · card no) and the receiver's card (the saleman's), the
  * amount the customer was credited, the card tax and what is left after it.
+ * The card machine's swipes (bank statement) are listed with them, date-wise.
  * The tax is kept here only, for later calculation — never the customer's.
  * Filters: card (paying or receiving), receiver card, payer card, saleman,
  * search, From / To Date. Totals per receiving card. Shown page-wise (half A4
  * pages, as printed); Print, PDF, Excel.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/axios';
@@ -30,12 +31,12 @@ const pctOf = (tax: number, amount: number) => (amount > 0 ? `${(Math.round((tax
 const dmy = (iso: string | null | undefined) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('-') : '');
 
 type Row = {
-    id: number; date: string; voucher_no: string; invoice: string; customer: string; customer_code: string; amount: number;
+    id: number | string; date: string; voucher_no: string; invoice: string; customer: string; customer_code: string; amount: number;
     tax_pct: number; tax: number; net: number; receiver_holder: string; receiver_bank: string; receiver_no: string;
     payer_holder: string; payer_bank: string; payer_no: string; staff: string; note: string;
 };
 const COLS: { h: string; w: number; r?: boolean }[] = [
-    { h: 'Date', w: 7.5 }, { h: 'Voucher / Invoice', w: 10 }, { h: 'Customer', w: 14 }, { h: 'Payer Card', w: 17 },
+    { h: 'Date', w: 7.5 }, { h: 'Voucher / Invoice', w: 10 }, { h: 'Customer', w: 14 }, { h: 'Payer Card', w: 17 }, { h: 'Card No', w: 12, r: true },
     { h: 'Receiver Card', w: 17 }, { h: 'Amount', w: 9, r: true }, { h: 'Tax %', w: 5.5, r: true }, { h: 'Card Tax', w: 8, r: true },
     { h: 'After Tax', w: 9, r: true }, { h: 'Saleman', w: 8 },
 ];
@@ -104,17 +105,20 @@ export default function TradeCreditCardReport() {
     const card = (holder: string, bank: string, no: string) => [holder, bank, no].filter(Boolean).join(' · ') || '—';
     const [runNo, setRunNo] = useState(0);
     useEffect(() => { setRunNo((x) => x + 1); }, [rows]);
+    // Columns nothing is in (no customer / saleman, e.g. only the card machine's swipes) are left out: more room for the card no.
+    const used = COLS.map((c) => c.h !== 'Customer' && c.h !== 'Saleman' ? true : !list.length || list.some((r) => (c.h === 'Customer' ? r.customer : r.staff)));
+    const keep = <T,>(x: T[]) => x.filter((_, i) => used[i]);
     const sections = useMemo<PSection[]>(() => [
         {
-            columns: COLS.map((c) => ({ h: c.h, a: c.r ? 'r' as const : 'l' as const })),
+            columns: keep(COLS).map((c) => ({ h: c.h, a: c.r ? 'r' as const : 'l' as const })),
             rows: list.map((r) => ({
                 tip: r.note || undefined,
-                c: [dmy(r.date), r.invoice ? `${r.voucher_no} / ${r.invoice}` : r.voucher_no, `${r.customer} (${r.customer_code})`,
-                    card(r.payer_holder, r.payer_bank, r.payer_no), card(r.receiver_holder, r.receiver_bank, r.receiver_no),
-                    fmt(num(r.amount)), `${num(r.tax_pct)}%`, <span key="t" className="text-red-600">{fmt(num(r.tax))}</span>, fmt(num(r.net)), r.staff],
+                c: keep<ReactNode>([dmy(r.date), r.invoice ? `${r.voucher_no} / ${r.invoice}` : r.voucher_no, r.customer ? `${r.customer} (${r.customer_code})` : '—',
+                    card(r.payer_holder, r.payer_bank, ''), r.payer_no, card(r.receiver_holder, r.receiver_bank, r.receiver_no),
+                    fmt(num(r.amount)), `${num(r.tax_pct)}%`, <span key="t" className="text-red-600">{fmt(num(r.tax))}</span>, fmt(num(r.net)), r.staff]),
             })),
-            total: list.length ? [`Total (${list.length} payment${list.length === 1 ? '' : 's'})`, '', '', '', '', fmt(total('amount')),
-                pctOf(total('tax'), total('amount')), fmt(total('tax')), fmt(total('net')), ''] : null,
+            total: list.length ? keep<ReactNode>([`Total (${list.length} payment${list.length === 1 ? '' : 's'})`, '', '', '', '', '', fmt(total('amount')),
+                pctOf(total('tax'), total('amount')), fmt(total('tax')), fmt(total('net')), '']) : null,
             empty: rows ? 'No card payments for this search.' : 'Loading…',
         },
         ...(byReceiver.length ? [{
@@ -182,7 +186,7 @@ export default function TradeCreditCardReport() {
                 <div className="flex shrink-0 flex-wrap items-end gap-3">
                     <div className="grid min-w-0 flex-1 grid-cols-4 gap-2">
                         {box('Payments', String(list.length))}
-                        {box('Paid by Card (customers credited)', fmt(total('amount')))}
+                        {box('Paid by Card', fmt(total('amount')))}
                         {box(`Card Tax ${pctOf(total('tax'), total('amount'))} (not the customer’s)`, fmt(total('tax')), true)}
                         {box('After Card Tax', fmt(total('net')))}
                     </div>

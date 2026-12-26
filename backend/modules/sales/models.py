@@ -1032,6 +1032,31 @@ class CardPayment(models.Model):
         ordering = ['date', 'id']
 
 
+class CardSwipe(models.Model):
+    """One swipe on the shop's card machine, from the bank's statement: the card, the amount, the bank's
+    tax (MDR) at that day's %. `voucher` is the journal posted for it - empty when it is only listed
+    (already in the accounts, or somebody else's card). Loaded by load_card_swipes."""
+    machine = models.CharField(max_length=40, blank=True, default='')
+    row = models.PositiveIntegerField(default=0)   # its place on that machine's statement
+    date = models.DateField(db_index=True)
+    time = models.TimeField(null=True, blank=True)
+    card_number = models.CharField(max_length=20)  # masked, as the bank prints it
+    card = models.ForeignKey(TradeCard, on_delete=models.SET_NULL, null=True, blank=True, related_name='swipes')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    tax_pct = models.DecimalField(max_digits=9, decimal_places=6, default=0)
+    tax_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    voucher = models.ForeignKey(Voucher, on_delete=models.SET_NULL, null=True, blank=True, related_name='card_swipes')
+    note = models.CharField(max_length=255, blank=True, default='')
+    tenant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='tenant_card_swipes')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'trade_card_swipes'
+        ordering = ['date', 'id']
+        unique_together = [('tenant', 'machine', 'row')]
+
+
 class Partner(models.Model):
     """Trade 1.0 Partnership: one partner of the business. Their capital is their
     capital account (Equity › Parters Capital 3101); profit and loss is shared by
