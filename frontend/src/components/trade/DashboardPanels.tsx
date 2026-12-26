@@ -121,7 +121,7 @@ function preset(k: string): [string, string] {
 const PRESETS = [['today', 'Today'], ['week', 'This Week'], ['lastweek', 'Last Week'], ['month', 'This Month'], ['lastmonth', 'Last Month'], ['year', 'This Year']];
 
 type Period = {
-    allowed: boolean; date_from: string; date_to: string; sale: number; bills: number; profit: number; returns: number; recovery: number;
+    allowed: boolean; date_from: string; date_to: string; sale: number; gross_sale?: number; bills: number; profit: number; returns: number; recovery: number;
     expenses: number; purchases: number; stock_tp: number; stock_pur: number; low_stock: number; over_limit: number;
     by_date: { date: string; sale: number; profit: number; bills: number }[];
     top_products: { name: string; sale: number; qty: number }[];
@@ -202,8 +202,8 @@ export function PeriodBoard({ onData }: { onData?: (d: Period) => void }) {
         );
     }
     const tiles = d ? [
-        { label: 'Total Sales', value: d.sale, sub: `${d.bills} bills${d.returns ? ` · returns ${short(d.returns)}` : ''}`, bg: 'from-[#2F8FD8] to-[#1f6fb8]', open: rep('404', 'sale_invoice') },
-        { label: 'Profit', words: true, value: d.profit, sub: d.sale ? `${((d.profit / d.sale) * 100).toFixed(1)}% of sale` : '', bg: 'from-[#14935C] to-[#0d7347]', open: rep('405', 'daily_by_profit') },
+        { label: 'Net Sales', value: d.sale, sub: `${d.bills} bills${d.returns ? ` · sale ${short(d.gross_sale ?? d.sale + d.returns)} − returns ${short(d.returns)}` : ''}`, bg: 'from-[#2F8FD8] to-[#1f6fb8]', open: rep('404', 'sale_invoice') },
+        { label: 'Profit', words: true, value: d.profit, sub: d.sale ? `${((d.profit / d.sale) * 100).toFixed(1)}% of sale` : '', bg: 'from-[#14935C] to-[#0d7347]', open: rep('414', 'profit_monthly') },
         { label: 'Recovery', value: d.recovery, sub: 'receipts', bg: 'from-[#2B2F8F] to-[#1F2370]', open: rep('406', 'receipts_saleman') },
         { label: 'Expenses', value: d.expenses, sub: 'expense vouchers', bg: 'from-[#d64545] to-[#a92f2f]', open: rep('406', 'expense_date') },
         { label: 'Purchases', value: d.purchases, sub: 'received', bg: 'from-[#e0a800] to-[#b88600]', open: rep('403', 'pur_date') },

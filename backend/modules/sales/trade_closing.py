@@ -600,22 +600,23 @@ def dashboard_period(request):
         hit = cache.get(key)
         if hit:
             return Response(hit)
-    from .models import OrderItem, PurchaseOrder, Voucher, VoucherLine
-    from .trade_reports import _odate, _orders, _products, _returns, _sup
+    from .models import PurchaseOrder, Voucher, VoucherLine
+    from .trade_reports import _odate, _orders, _products, _sup
     from .trade_dues import customer_dues
+    from .trade_company_reports import _facts, _prods
+    # The same working as the Total Profit reports (414): a sale return comes off the sale on the day it came back,
+    # and its goods' cost comes off the cost, so profit = (sale − returns) − (cost of goods sold − cost of goods returned).
     days = defaultdict(lambda: [Z, Z, 0])   # net sale, profit, bills
     prods = defaultdict(lambda: [Z, 0])
-    orders = list(_orders(ctx).only('id', 'sale_date', 'created_at', 'total_amount'))
-    by_id = {o.id: o for o in orders}
+    orders = list(_orders(ctx).only('id', 'sale_date', 'created_at'))
     for o in orders:
         days[_odate(o)][2] += 1
-    for oid, pid, name, q, b, price, disc, cost in OrderItem.objects.filter(order_id__in=list(by_id)).values_list(
-            'order_id', 'product_id', 'product__product_name', 'quantity', 'bonus_quantity', 'price', 'discount', 'cost_price'):
-        net = _d(price) * (q or 0) - _d(disc)
-        d = days[_odate(by_id[oid])]
-        d[0] += net; d[1] += net - _d(cost) * ((q or 0) + (b or 0))
-        p = prods[name or '(deleted)']; p[0] += net; p[1] += q or 0
-    returns = sum((_d(r.net_amount) - _d(r.less_amount) for r in _returns(ctx)), Z)
+    gross = returns = Z
+    for day, _pid, p, sq, rq, s_amt, r_amt, cost in _facts(ctx, _prods(ctx)):
+        d = days[day]
+        d[0] += s_amt - r_amt; d[1] += s_amt - r_amt - cost
+        x = prods[p.name]; x[0] += s_amt - r_amt; x[1] += sq - rq
+        gross += s_amt; returns += r_amt
     sale = sum((v[0] for v in days.values()), Z)
     profit = sum((v[1] for v in days.values()), Z)
 
@@ -649,7 +650,7 @@ def dashboard_period(request):
         day += datetime.timedelta(days=1)
     data = {
         'allowed': True, 'date_from': ctx.dfrom.isoformat(), 'date_to': ctx.dto.isoformat(),
-        'sale': _f(sale), 'bills': len(orders), 'profit': _f(profit), 'returns': _f(returns),
+        'sale': _f(sale), 'gross_sale': _f(gross), 'bills': len(orders), 'profit': _f(profit), 'returns': _f(returns),
         'recovery': _f(vsum('receipt', 'credit')), 'expenses': _f(vsum('expense', 'debit')), 'purchases': _f(purchases),
         'stock_tp': _f(stock_tp), 'stock_pur': _f(stock_pur), 'low_stock': low, 'over_limit': over,
         'by_date': span,
