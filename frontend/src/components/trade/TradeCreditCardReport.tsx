@@ -114,7 +114,7 @@ export default function TradeCreditCardReport() {
             rows: list.map((r) => ({
                 tip: r.note || undefined,
                 c: keep<ReactNode>([dmy(r.date), r.invoice ? `${r.voucher_no} / ${r.invoice}` : r.voucher_no, r.customer ? `${r.customer} (${r.customer_code})` : '—',
-                    card(r.payer_holder, r.payer_bank, ''), r.payer_no, card(r.receiver_holder, r.receiver_bank, r.receiver_no),
+                    card(r.payer_holder, r.payer_bank, ''), String(r.payer_no || '').replace(/\*+/, '**'), card(r.receiver_holder, r.receiver_bank, r.receiver_no),
                     fmt(num(r.amount)), `${num(r.tax_pct)}%`, <span key="t" className="text-red-600">{fmt(num(r.tax))}</span>, fmt(num(r.net)), r.staff]),
             })),
             total: list.length ? keep<ReactNode>([`Total (${list.length} payment${list.length === 1 ? '' : 's'})`, '', '', '', '', '', fmt(total('amount')),
